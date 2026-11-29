@@ -231,7 +231,7 @@ function parseLeadOLXEmail(corpoBruto){
   const mensagem=g(/mensagem de\s+.+?:\s*(.+?)\s*Nome:/i);
   const vm=t.match(/Telefone:\s*\+?[\d()\-\s]*\d\s*([^\d\s].*?)\s*R\$\s*([\d.,]+)/i);
   const leadId=g(/Identificador do lead:\s*([0-9a-f-]{36})/i);
-  return{nome,email,telefone,mensagem,veiculo:vm?vm[1].trim():'',valor:vm?vm[2].trim():'',leadId};
+  return{nome,email,telefone,mensagem,veiculo:vm?vm[1].trim():'',valor:vm?vm[2].trim():'',leadId,simulou:SIM.ehSimulacao(t)};
 }
 /* 26/11/2026 (Aline - lead do Renato, simulacao no Civic, nao entrou no CRM):
    a Mobiauto tambem manda o lead por e-mail para leads.rtcar@gmail.com
@@ -256,7 +256,9 @@ function parseLeadMobiautoEmail(corpoBruto){
    AGORA" pelo WhatsApp da Eva (mensagens_avulsas), com copia pra Aline.
    O e-mail nao diz se o credito foi aprovado nem o valor simulado - o alerta
    so' diz que o cliente simulou. */
-const RODIZIO_EMAIL=['Janderson','Maicon','Victor'];
+// 29/11/2026: regra e alerta passaram pro modulo compartilhado simulacao.js (vale pra todos os portais)
+const SIM=require('./simulacao');
+const RODIZIO_EMAIL=SIM.RODIZIO;
 async function proximoDoRodizioEmail(){
   let captador='';
   await db.runTransaction(async tx=>{const rr=db.collection('leads_config').doc('rodizio');const s=await tx.get(rr);const dr=s.exists?s.data():{};
@@ -271,7 +273,7 @@ async function avisarSimulouFinanciamento(leadId,captador,p,origem){
 async function criarLeadOLXEmail(p,emailId,origem='OLX'){
   const agora=new Date();
   const telNorm=normTel(p.telefone);
-  const simulou=origem==='Mobiauto'&&/simula/i.test(p.mensagem||'');
+  const simulou=!!p.simulou||SIM.ehSimulacao(p.mensagem)||(origem==='Mobiauto'&&/simula/i.test(p.mensagem||''));
   const marcaSimulou={origem,em:agora.toISOString(),veiculo:p.veiculo||'',valorAnuncio:p.valor||''};
   const obs=`Lead ${origem} (e-mail do portal)${p.veiculo?' · '+p.veiculo:''}${p.valor?' · R$ '+p.valor:''}${p.mensagem?' · "'+p.mensagem.slice(0,500)+'"':''}${p.leadId?' · id OLX '+p.leadId:''}`;
   if(p.leadId){const ja=await db.collection('leads').where('olxLeadEmailId','==',p.leadId).limit(1).get();if(!ja.empty)return ja.docs[0].id+' (já importado)';}
@@ -280,26 +282,19 @@ async function criarLeadOLXEmail(p,emailId,origem='OLX'){
     // 23/11: o Autoconf grava o telefone as vezes so' com 8 digitos (sem DDD e sem o 9) - compara as variacoes
     const vars=[...new Set([telNorm,telNorm.slice(-8),telNorm.slice(-9),telNorm.slice(-10),telNorm.slice(-11)].filter(v=>v.length>=8))];
     const cand=await db.collection('leads').where('clienteTelNorm','in',vars).get();
-    const ativo=cand.docs.map(d=>({_id:d.id,...d.data()})).find(l=>!['vendido','perdido'].includes(l.st));
+    const docsCand=cand.docs.map(d=>({_id:d.id,...d.data()}));
+    // 29/11: quem simulou e ja' esta' no CRM (ate' Perdido/Resgate) volta pro vendedor em vez de virar lead novo
+    const ativo=docsCand.find(l=>!['vendido','perdido'].includes(l.st))||(simulou?SIM.leadParaVoltar(docsCand):null);
     if(ativo){
       const hist=[...(ativo.historico||[]),{dt:dataBR(agora)+' '+horaBR(agora),icone:'gold',acao:'🔗 Contato duplicado (outra plataforma)',obs:'Cliente também chamou pela '+origem+'. '+obs,by:origem}];
       if(!simulou){await db.collection('leads').doc(ativo._id).update({historico:hist});return ativo._id+' (mesclado)';}
-      // Simulou: sai da Eva/Resgate e vai pro vendedor (quem ja' tem vendedor fica com ele)
-      const campos={simulouFinanciamento:marcaSimulou,notificacaoVendedorEm:agora.toISOString()};
-      let captador=ativo.captador||'';
-      if(['ia','resgate'].includes(ativo.st)||!captador){
-        if(!captador)captador=await proximoDoRodizioEmail();
-        Object.assign(campos,{st:'atendimento',captador,atendimento_at:agora.toISOString(),atendimento_end:'',motivoPerda:''});
-      }
-      hist.push({dt:dataBR(agora)+' '+horaBR(agora),icone:'green',acao:'💰 SIMULOU FINANCIAMENTO na '+origem,obs:`${p.veiculo||''} — enviado pro vendedor ${captador} com aviso de LIGAR AGORA.`,by:origem});
-      campos.historico=hist;
-      await db.collection('leads').doc(ativo._id).update(campos);
-      await avisarSimulouFinanciamento(ativo._id,captador,p,origem);
+      await db.collection('leads').doc(ativo._id).update({historico:hist});
+      const captador=await SIM.direcionarSimulacao(ativo._id,{origem,nome:p.nome,telefone:p.telefone,veiculo:p.veiculo,valor:p.valor});
       return ativo._id+' (mesclado, simulou → '+captador+')';
     }
   }
   let novoId='';
-  const captadorSim=simulou?await proximoDoRodizioEmail():'';
+  const captadorSim=simulou?await SIM.proximoDoRodizio():'';
   await db.runTransaction(async tx=>{
     const refSeq=db.collection('leads_config').doc('mk');
     const snap=await tx.get(refSeq);
@@ -319,9 +314,7 @@ async function criarLeadOLXEmail(p,emailId,origem='OLX'){
     });
   });
   if(simulou){
-    const ref=db.collection('leads').doc(novoId);const l=(await ref.get()).data()||{};
-    await ref.update({historico:[...(l.historico||[]),{dt:dataBR(agora)+' '+horaBR(agora),icone:'green',acao:'💰 SIMULOU FINANCIAMENTO na '+origem,obs:`${p.veiculo||''} — direto pro vendedor ${captadorSim} (sem passar pela Eva), com aviso de LIGAR AGORA.`,by:origem}]});
-    await avisarSimulouFinanciamento(novoId,captadorSim,p,origem);
+    await SIM.avisarLeadNovoSimulou(novoId,captadorSim,{origem,nome:p.nome,telefone:p.telefone,veiculo:p.veiculo,valor:p.valor});
     return novoId+' (simulou → '+captadorSim+')';
   }
   return novoId;

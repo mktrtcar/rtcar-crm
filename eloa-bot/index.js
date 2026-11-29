@@ -80,6 +80,24 @@ const INTERVALO_POLL_MS = 20000; // checa leads novos a cada 20s
    conversa completa. O persona.md e o fluxo completo continuam intactos no
    código pra quando quisermos reativar; só mudar isto pra false. */
 const MODO_SIMPLES_ATIVO = true;
+
+/* 29/11/2026 (Aline): MADRUGADA = da meia-noite ate' as 6h (horario de Brasilia).
+   So' nesse horario a Eva se apresenta como assistente virtual e avisa que
+   um consultor chama quando a loja abrir; no resto do dia, nada muda.
+   Caso real: Alexandre (LEAD-1622) simulou o Dolphin a 00:47, a Eva
+   respondeu como se fosse horario comercial e ele mandou "vai dormir". */
+function horaSP(d = new Date()) {
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', hour: 'numeric', hourCycle: 'h23', weekday: 'short' }).formatToParts(d).map((x) => [x.type, x.value]));
+  return { hora: Number(p.hour), dia: p.weekday };
+}
+function ehMadrugada(d = new Date()) { const { hora } = horaSP(d); return hora >= 0 && hora < 6; }
+// Quando o consultor chama (loja: seg-sex 8h-19h, sab 8h-13h, domingo fechado)
+function quandoConsultorChama(d = new Date()) {
+  const { dia } = horaSP(d);
+  return dia === 'Sun' ? 'na segunda-feira, a partir das 8h' : 'hoje mesmo, a partir das 8h';
+}
+// Lead que simulou financiamento (portal) ou teve credito no ML: a Eva nunca marca como Perdido
+const simulouFinanciamento = (l) => !!(l && (l.simulouFinanciamento || l.creditoML));
 /* Telefones da equipe NÃO ficam no código: o repositório do GitHub é público. Vêm do .env
    (ver .env.example), só dígitos com 55+DDD (o "9" extra é testado nas duas formas na hora de enviar). */
 function jidDeEnv(valor) {
@@ -511,7 +529,7 @@ async function cumprimentarLead(lead, opts = {}) {
   let resultado;
   try {
     resultado = await gerarResposta(
-      { ...lead, _primeiroContato: true, _dadosVeiculo: dadosVeiculo },
+      { ...lead, _primeiroContato: true, _dadosVeiculo: dadosVeiculo, _madrugada: ehMadrugada() ? quandoConsultorChama() : '' },
       [],
       '(sem mensagem do cliente ainda — inicie o primeiro contato, conduzindo para o agendamento de visita)',
     );
@@ -699,23 +717,35 @@ async function responderComIA(jid, leadId, mensagemCliente, meuTurno) {
     // se o cliente já resolveu sozinho, pra não transferir isso pro vendedor
     // como se fosse lead novo.
     const rotulo = await classificarPrimeiraResposta(mensagemCliente);
-    const ehPerdido = rotulo === 'perdido_comprou' || rotulo === 'perdido_sem_interesse';
+    // 29/11/2026 (Aline): quem simulou financiamento nunca vira Perdido pela Eva - vai pro vendedor avaliar
+    const protegidoSimulacao = simulouFinanciamento(lead) && (rotulo === 'perdido_comprou' || rotulo === 'perdido_sem_interesse');
+    const ehPerdido = !protegidoSimulacao && (rotulo === 'perdido_comprou' || rotulo === 'perdido_sem_interesse');
+    const madrugada = ehMadrugada();
 
     // 26/08/2026, a pedido do Rubens: a Eva já sabe, antes de mandar a
     // mensagem, se vai conseguir mandar foto (dadosVeiculo já foi calculado
     // acima) — então a mensagem de transferência já pode citar isso, em vez
     // de ficar genérica mesmo quando a foto está sendo mandada.
     const vaiMandarFoto = !ehPerdido && !!dadosVeiculo?.fotos?.length;
-    const mensagensBase = ehPerdido
+    const quando = quandoConsultorChama();
+    const mensagensBase = protegidoSimulacao
+      ? [`Sem problema${primeiroNome ? ', ' + primeiroNome : ''}! Vou deixar um consultor da nossa equipe à disposição, caso você queira ver as condições da sua simulação com calma 😊`]
+      : ehPerdido
       ? rotulo === 'perdido_comprou'
         ? [`Que ótima notícia${primeiroNome ? ', ' + primeiroNome : ''}! Parabéns pela compra 😊 Obrigada por avisar — qualquer coisa que precisar no futuro, é só chamar!`]
         : [`Sem problema${primeiroNome ? ', ' + primeiroNome : ''}! Fico à disposição se mudar de ideia ou se surgir interesse mais pra frente 😊`]
+      : madrugada
+        ? (vaiMandarFoto
+          ? [`Certo${primeiroNome ? ', ' + primeiroNome : ''}! Vou te mandar as fotos agora 😊 Como estou respondendo de madrugada, já deixei tudo anotado e um consultor da nossa equipe te chama ${quando}, com todos os detalhes.`]
+          : [`Entendi${primeiroNome ? ', ' + primeiroNome : ''}! Como estou respondendo de madrugada, já deixei tudo anotado e um consultor da nossa equipe te chama ${quando}, com todos os detalhes 😊`])
       : vaiMandarFoto
         ? [`Certo${primeiroNome ? ', ' + primeiroNome : ''}! Vou te mandar as fotos agora e já te conectar com um consultor da nossa equipe, que te passa todos os detalhes 😊`]
         : [`Entendi${primeiroNome ? ', ' + primeiroNome : ''}! Vou te conectar agora com um consultor da nossa equipe, que já te passa todos os detalhes 😊`];
     // Cliente que chamou primeiro (anúncio/WhatsApp direto) nunca recebeu a saudação da Eva - começa com um olá.
     const mensagens = lead.contatoEntrante && !conversa.length
-      ? [`Olá${primeiroNome ? ', ' + primeiroNome : ''}! 😊 Aqui é a Eva, da RT Car. Obrigada pelo contato!`, ...mensagensBase]
+      ? [madrugada
+        ? `Olá${primeiroNome ? ', ' + primeiroNome : ''}! 😊 Aqui é a Eva, assistente virtual da RT Car. Estou respondendo agora porque você chamou — obrigada pelo contato!`
+        : `Olá${primeiroNome ? ', ' + primeiroNome : ''}! 😊 Aqui é a Eva, da RT Car. Obrigada pelo contato!`, ...mensagensBase]
       : mensagensBase;
 
     let completou;
@@ -752,7 +782,9 @@ async function responderComIA(jid, leadId, mensagemCliente, meuTurno) {
       const motivoPerda = rotulo === 'perdido_comprou' ? 'Comprou em outro lugar' : 'Sem interesse no momento';
       await marcarComoPerdido(leadAtualizado, motivoPerda);
     } else {
-      await encaminharParaConsultor(leadAtualizado, `Modo simplificado ativo — encaminha assim que o cliente responde qualquer coisa, sem continuar a conversa${fotosEnviadas ? ' (foto do veículo já enviada)' : ''}.`);
+      await encaminharParaConsultor(leadAtualizado, protegidoSimulacao
+        ? `Cliente SIMULOU FINANCIAMENTO e respondeu "${String(mensagemCliente).slice(0, 120)}" — a Eva não marca como perdido: vendedor avalia e entra em contato.`
+        : `Modo simplificado ativo — encaminha assim que o cliente responde qualquer coisa, sem continuar a conversa${fotosEnviadas ? ' (foto do veículo já enviada)' : ''}${madrugada ? ' — madrugada: cliente avisado que o consultor chama ' + quando : ''}.`);
     }
     return;
   }

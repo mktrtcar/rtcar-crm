@@ -3,6 +3,7 @@ const admin = require('firebase-admin');
 
 admin.initializeApp();
 const db = admin.firestore();
+const SIM=require('./simulacao'); // depois do initializeApp (o modulo so' inicializa se ninguem inicializou)
 
 function pad3(n){return String(n).padStart(3,'0');}
 function hojeBR(){const d=new Date();return `${String(d.getDate()).padStart(2,'0')}/${String(d.getMonth()+1).padStart(2,'0')}/${d.getFullYear()}`;}
@@ -90,9 +91,23 @@ exports.autoconfWebhook = onRequest({region:'southamerica-east1'}, async (req,re
        Vendido/Perdido, conta como contato novo de verdade (não é
        duplicado, é uma nova oportunidade). */
     const telNorm=normalizarTel(body.mobile_phone||body.phone);
+    // 29/11/2026 (Aline): cliente que SIMULOU FINANCIAMENTO (ex.: Webmotors "demonstrou interesse ao realizar uma
+    // simulacao de financiamento") nao passa pela Eva - vai direto pro vendedor com alerta LIGUE AGORA, e quem ja'
+    // esta' no CRM (ate' Perdido/Resgate) volta pro vendedor. Regra em simulacao.js.
+    const simulou=!intencaoCompra&&(SIM.ehSimulacao(body.message)||SIM.ehSimulacao(montarObs(body)));
+    const infoSim={origem:origemBruta,nome:body.name||'',telefone:body.mobile_phone||body.phone||'',veiculo:montarVeiculo(body)};
     if(telNorm){
       const candidatos=await db.collection('leads').where('clienteTelNorm','==',telNorm).get();
-      const ativo=candidatos.docs.map(d=>({_id:d.id,...d.data()})).find(l=>l.st==='ia'||l.st==='atendimento');
+      const docsCand=candidatos.docs.map(d=>({_id:d.id,...d.data()}));
+      const ativo=docsCand.find(l=>l.st==='ia'||l.st==='atendimento')||(simulou?SIM.leadParaVoltar(docsCand):null);
+      if(ativo&&simulou){
+        await db.collection('leads').doc(ativo._id).update({historico:[...(ativo.historico||[]),{dt:agoraBR(),icone:'gold',acao:'🔗 Contato duplicado (outra plataforma)',
+          obs:`Cliente entrou em contato de novo via ${origemBruta}${infoSim.veiculo?` — interesse em: ${infoSim.veiculo}`:''}, com SIMULAÇÃO DE FINANCIAMENTO (Autoconf lead #${body.lead_id}).`,by:'Autoconf'}],
+          ...(!ativo.veiculo&&infoSim.veiculo?{veiculo:infoSim.veiculo}:{})});
+        await SIM.direcionarSimulacao(ativo._id,infoSim);
+        res.status(200).send('mesclado com lead existente (simulou)');
+        return;
+      }
       if(ativo){
         const origemNova=(body.negotiation_type_slug||body.negotiation_type||'').toLowerCase()==='compra'?'Compra':((body.origins&&body.origins[0]&&body.origins[0].nome)||'Outra');
         const veiculoNovo=montarVeiculo(body);
@@ -148,7 +163,8 @@ exports.autoconfWebhook = onRequest({region:'southamerica-east1'}, async (req,re
     // pelo rodizio (mesmo caminho do BYPASS acima). O eloa-bot avisa o
     // vendedor por WhatsApp (getLeadsParaNotificarVendedor).
     const mercadoLivre=origemBruta.toLowerCase().replace(/[^a-z]/g,'')==='mercadolivre';
-    const semEva=(BYPASS_EVA_TEMPORARIO||mercadoLivre)&&!vaiDiretoAtendimento;
+    const semEva=(BYPASS_EVA_TEMPORARIO||mercadoLivre||simulou)&&!vaiDiretoAtendimento;
+    let novoIdCriado='',captadorCriado='';
 
     // 22/08/2026: a criacao do lead inteiro agora acontece DENTRO da mesma
     // transacao que reserva o numero de sequencia. Antes eram duas operacoes
@@ -210,14 +226,19 @@ exports.autoconfWebhook = onRequest({region:'southamerica-east1'}, async (req,re
         pendente_end:'',
         atendimento_at:vaiParaAtendimento?new Date().toISOString():'',
         atendimento_end:'',
-        notificacaoVendedorEm:'',
+        notificacaoVendedorEm:simulou&&semEva?new Date().toISOString():'', // simulou: o aviso e' o LIGUE AGORA, nao o padrao
+        ...(simulou&&semEva?{simulouFinanciamento:{origem:origemBruta,em:new Date().toISOString(),veiculo:infoSim.veiculo}}:{}),
         autoconfLeadId:body.lead_id,
       };
 
       tx.set(refSeq,{leadSeq:seq},{merge:true});
       if(semEva)tx.set(refRodizio,{idx:idxRodizioUsado+1},{merge:true});
       tx.set(db.collection('leads').doc(novoId),lead);
+      novoIdCriado=novoId;captadorCriado=captador;
     });
+    if(simulou&&semEva&&novoIdCriado&&captadorCriado){
+      try{await SIM.avisarLeadNovoSimulou(novoIdCriado,captadorCriado,infoSim);}catch(e){console.error('aviso simulou',e);}
+    }
 
     res.status(200).send('ok');
   }catch(e){

@@ -4,6 +4,7 @@ const {onDocumentCreated} = require('firebase-functions/v2/firestore');
 const admin = require('firebase-admin');
 if(!admin.apps.length)admin.initializeApp();
 const db = admin.firestore();
+const SIM=require('./simulacao'); // 29/11/2026: simulou financiamento -> vendedor + LIGUE AGORA
 
 /* Leads do Mercado Livre direto pela API oficial (26/10/2026, pedido da Aline -
    tirar a dependencia do Autoconf, que vai ser cancelado). Recurso "Pessoas
@@ -169,7 +170,8 @@ async function sincronizarML(){
         if((await ref.get()).exists)continue;
         const veiculo=await tituloItem(lead.item_id||r.item_id,token);
         const doc={bruto:JSON.stringify({...r,leads:[lead]}).slice(0,8000),recebidoEm:new Date().toISOString(),criadoNoML:lead.created_at||'',tipo:lead.contact_type||lead.channel||'',itemId:lead.item_id||r.item_id||'',veiculo,nome:r.name||'',telefone:r.phone||'',email:r.email||'',compradorId:r.id||'',modoTeste:!criar};
-        let paraEva=c.creditoAtivo===true;
+        // 29/11/2026: contato de simulacao (credit) nunca vai pra Eva - vai pro vendedor (o LIGUE AGORA sai pelo sincronizarCreditosML)
+        let paraEva=c.creditoAtivo===true&&(lead.contact_type||lead.channel)!=='credit';
         // Lead de simulacao com credito APROVADO nao vai pra Eva (o credito ja' cai no vendedor pelo sincronizarCreditosML)
         if(paraEva&&lead.external_id&&(lead.contact_type||lead.channel)==='credit'){try{const s=await apiML(`/vis/loans/search?seller_id=${c.userId}&item_id=${lead.item_id||r.item_id}&date_from=${dataML(-2)}&date_to=${dataML(0.01)}&status=approved`,token);if((s.results||[]).some(x=>String(x.id)===String(lead.external_id)&&!x.expired))paraEva=false;}catch(e){console.error('ml credito do lead',e.message);}}
         if(criar){try{doc.leadCRM=await criarLeadML(r,lead,veiculo,{paraEva});}catch(e){doc.erro=String(e.message||e);}}
@@ -245,8 +247,12 @@ async function sincronizarCreditosML(){
     const b=det.buyer||{};
     let lead=await leadDoComprador(cr.compradorId,normalizarTel(b.phone));
     const aprovado=status==='approved'&&!cr.expirado;
-    if(!lead&&!aprovado){await ref.set({tratadoEm:new Date().toISOString(),resultado:'sem lead (não aprovado)'},{merge:true});continue;}
-    if(!lead){
+    // 29/11/2026 (Aline): QUALQUER simulacao nova (aprovada, em analise ou reprovada) vai pro vendedor com LIGUE AGORA;
+    // as nao aprovadas avisam uma vez so' (na 1a vez que o credito aparece), nas mudancas de status so' a etiqueta.
+    const simulacaoNova=!aprovado&&!ant.vistoEm;
+    if(!lead&&!aprovado&&!simulacaoNova){await ref.set({tratadoEm:new Date().toISOString(),resultado:'sem lead (não aprovado)'},{merge:true});continue;}
+    let leadCriadoAgora=false;
+    if(!lead){leadCriadoAgora=true;
       const id=await criarLeadML({name:b.full_name||'',phone:b.phone||'',email:b.email||'',id:cr.compradorId},{id:'credito-'+cr.creditoId,item_id:cr.itemId,contact_type:'credit'},cr.veiculo,{semAvisoPadrao:true});
       const l=await db.collection('leads').doc(id.replace(/ \(mesclado\)$/,'')).get();lead={_id:l.id,...l.data()};
     }
@@ -271,12 +277,19 @@ async function sincronizarCreditosML(){
       const texto=textoCreditoAprovado({...lead,id:lead._id},cr);
       await db.collection('mensagens_avulsas').add({destino:lead.captador,texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'creditoML',leadId:lead._id});
       await db.collection('mensagens_avulsas').add({destino:'Aline',texto:`(cópia) Enviado pro ${lead.captador}:\n\n`+texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'creditoML',leadId:lead._id});
+    }else if(simulacaoNova){
+      hist.push({dt:agoraBR(),icone:'gold',acao:`💳 Crédito ${cr.statusPt} no Mercado Livre`,obs:`${cr.banco} — entrada ${brl(cr.entrada)} + ${cr.parcelas}x de ${brl(cr.valorParcela)}`,by:'Mercado Livre'});
+      campos.historico=hist;
+      await lref.update(campos);
+      const info={origem:'Mercado Livre',nome:lead.clienteNome,telefone:lead.clienteTel,veiculo:cr.veiculo||lead.veiculo,detalhe:`Crédito ${cr.statusPt} (${cr.banco}) — entrada ${brl(cr.entrada)} + ${cr.parcelas}x de ${brl(cr.valorParcela)}. Ofereça outras opções de financiamento.`};
+      if(leadCriadoAgora&&lead.st==='atendimento'&&lead.captador)await SIM.avisarLeadNovoSimulou(lead._id,lead.captador,info);
+      else lead.captador=await SIM.direcionarSimulacao(lead._id,info);
     }else{
       hist.push({dt:agoraBR(),icone:'gold',acao:`💳 Crédito ${cr.statusPt} no Mercado Livre`,obs:`${cr.banco} — entrada ${brl(cr.entrada)} + ${cr.parcelas}x de ${brl(cr.valorParcela)}`,by:'Mercado Livre'});
       campos.historico=hist;
       await lref.update(campos);
     }
-    await ref.set({tratadoEm:new Date().toISOString(),leadCRM:lead._id,resultado:aprovado?'aprovado → vendedor '+lead.captador:'etiqueta '+cr.statusPt},{merge:true});
+    await ref.set({tratadoEm:new Date().toISOString(),leadCRM:lead._id,resultado:aprovado?'aprovado → vendedor '+lead.captador:simulacaoNova?'simulou ('+cr.statusPt+') → vendedor '+lead.captador:'etiqueta '+cr.statusPt},{merge:true});
     feitos.push(lead._id+' '+status);
   }
   return{total:lista.length,feitos};
