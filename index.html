@@ -4572,8 +4572,10 @@ async function salvarLead(){
   const tipoNegForm=(document.getElementById('f-tipo-neg')||{}).value||'venda';
   if(!nome){toast('Informe o nome','red');return;}if(!tel){toast('Informe o telefone','red');return;}
   if(!canalForm||(canalForm==='__semcanal'&&tipoNegForm==='venda')){toast('Selecione a origem','red');return;}
-  const origem=tipoNegForm==='compra'?'Compra':tipoNegForm==='consignacao'?'Consignado':canalForm;
-  const origemCanalForm=(tipoNegForm!=='venda'&&canalForm!=='__semcanal')?canalForm:undefined;
+  const _leadAntOrig=G.mk.editandoId?G.mk.leads.find(x=>x.id===G.mk.editandoId):null;
+  const _travaOrigem=!!(_leadAntOrig&&_leadAntOrig.origem)&&!isMaster(); // 30/11/2026: so' master muda a origem
+  const origem=_travaOrigem?_leadAntOrig.origem:(tipoNegForm==='compra'?'Compra':tipoNegForm==='consignacao'?'Consignado':canalForm);
+  const origemCanalForm=_travaOrigem?(_leadAntOrig.origemCanal||undefined):((tipoNegForm!=='venda'&&canalForm!=='__semcanal')?canalForm:undefined);
   // "Compra" e "BV" sao canais de proposito diferente (troca/resgate) - o
   // MESMO cliente pode legitimamente ter mais de um lead aberto ao mesmo
   // tempo, um de cada tipo (ex: Luciano vendeu um carro com o Maicon E
@@ -4816,6 +4818,8 @@ async function setTipoNegociacao(id,tipo,e){
 // janela de "Marcar como Vendido".
 async function aplicarTipoNegociacao(l,tipo){
   const id=l.id;const atual=tipoNegociacaoAtual(l);if(atual===tipo)return;
+  // 30/11/2026 (Aline): trocar o tipo troca a origem do lead - so' master (caso TRM-206: venda caiu no lead de compra)
+  if(!isMaster()){toast('Só o master pode alterar o tipo de negociação / origem do lead','red',6000);return;}
   const campos={};
   if(atual==='venda'){l.origemCanal=l.origem;campos.origemCanal=l.origem;}
   let nova;
@@ -4985,6 +4989,13 @@ function prepararTipoLead(l){
   if(l&&['Compra','Consignado'].includes(l.origem))canal=(l.origemCanal&&!['Compra','Consignado'].includes(l.origemCanal))?l.origemCanal:'__semcanal';
   if(canal==='__semcanal'){const o=document.createElement('option');o.value='__semcanal';o.textContent='(canal não informado)';sel.appendChild(o);}
   sel.value=canal;
+  /* 30/11/2026 (Aline): depois que o lead entra, a ORIGEM (canal) e o tipo de negociacao
+     ficam travados - so' master muda. Evita venda contada no canal errado. */
+  const travar=!!(l&&l.origem)&&!isMaster();
+  sel.disabled=travar;const tn=document.getElementById('f-tipo-neg');if(tn)tn.disabled=travar;
+  let aviso=document.getElementById('f-origem-trava');
+  if(!aviso){aviso=document.createElement('div');aviso.id='f-origem-trava';aviso.style.cssText='font-size:11px;color:var(--tx3);margin-top:4px';(sel.closest('.field')||sel.parentNode).appendChild(aviso);}
+  aviso.textContent=travar?'🔒 Origem travada: só o master pode alterar.':'';
 }
 function garantirCampoVeiculo2(l){
   let wrap=document.getElementById('f-veiculo2-wrap');
