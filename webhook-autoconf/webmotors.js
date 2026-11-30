@@ -42,9 +42,12 @@ exports.webmotorsCallback=onRequest({region:'southamerica-east1'},async(req,res)
    so' no secret WEBMOTORS_INTEGRADOR_SENHA (nunca no codigo nem no chat).
    webmotorsTestarAcesso: SO' LEITURA - autentica e lista o que esta' no ar. */
 const {defineSecret}=require('firebase-functions/params');
-const WM_SENHA=defineSecret('WEBMOTORS_INTEGRADOR_SENHA');
+/* 30/11/2026: a credencial certa pra estoque e' a de Integracoes > Estoque terceiro
+   ("RT Car CRM", mktrtcar@gmail.com), criada pela Aline no Cockpit seguindo a Copi.
+   Senha so' no secret WEBMOTORS_ESTOQUE_SENHA. */
+const WM_SENHA=defineSecret('WEBMOTORS_ESTOQUE_SENHA');
 const WM_CNPJ='43510524000135';
-const WM_EMAIL='leads.rtcar@gmail.com';
+const WM_EMAIL='mktrtcar@gmail.com';
 const WM_LOGIN='https://integracao.webmotors.com.br/wsLoginSistemaRevendedor.asmx';
 const WM_ESTOQUE='https://integracao.webmotors.com.br/wsEstoqueRevendedorWebMotors.asmx';
 const EMAILS_GESTOR_WM=['contato@rtcar.com.br','marcela@rtcar.com.br','rafael@rtcar.com.br','tiago@rtcar.com.br','milena@rtcar.com.br','rubens@rtcar.com.br','samuelrtcar@gmail.com'];
