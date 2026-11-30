@@ -951,8 +951,11 @@ function mkLeadsFiltrados(){
   if(G.mk.filtroOrigem)ls=ls.filter(l=>l.origem===G.mk.filtroOrigem);
   // filtro de captador só disponível para master/manager
   if((isManager()||isAssistente())&&G.mk.filtroCaptador)ls=ls.filter(l=>l.captador===G.mk.filtroCaptador||(!l.captador&&l.by===G.mk.filtroCaptador));
-  if(G.mk.filtroDataInicio){const di=new Date(G.mk.filtroDataInicio+'T00:00:00');ls=ls.filter(l=>{if(!l.dtISO)return true;return new Date(l.dtISO+'T00:00:00')>=di;});}
-  if(G.mk.filtroDataFim){const df=new Date(G.mk.filtroDataFim+'T23:59:59');ls=ls.filter(l=>{if(!l.dtISO)return true;return new Date(l.dtISO+'T00:00:00')<=df;});}
+  // 30/11/2026 (Aline: Janderson 9 vendas no termo x 7 no CRM com filtro): lead VENDIDO filtra pela
+  // DATA DA VENDA, igual ao dashboard do termo - antes era pela entrada do lead (LEAD-989 entrou 21/10, vendeu 23/11)
+  const dtRefMk=l=>{if(l.st==='vendido'){const p=String(l.dtVenda||'').trim().split(' ')[0].split('/');if(p.length===3&&p[2].length>=4)return p[2].slice(0,4)+'-'+p[1].padStart(2,'0')+'-'+p[0].padStart(2,'0');if(l.vendido_at)return String(l.vendido_at).slice(0,10);}return l.dtISO;};
+  if(G.mk.filtroDataInicio){const di=new Date(G.mk.filtroDataInicio+'T00:00:00');ls=ls.filter(l=>{const d=dtRefMk(l);if(!d)return true;return new Date(d+'T00:00:00')>=di;});}
+  if(G.mk.filtroDataFim){const df=new Date(G.mk.filtroDataFim+'T23:59:59');ls=ls.filter(l=>{const d=dtRefMk(l);if(!d)return true;return new Date(d+'T00:00:00')<=df;});}
   ls.sort((a,b)=>ordemDiaMes(a.dtISO)-ordemDiaMes(b.dtISO));
   return ls;
 }
