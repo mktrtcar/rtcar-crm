@@ -193,7 +193,10 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     const listas=(await db.collection('webmotors_config').doc('listas').get()).data()||{};
     const cor=acharNaLista(listas.cores||[],v.cor||(site&&site.cor));
     const cambio=acharNaLista(listas.cambios||[],v.cambio||(site&&site.cambio));
-    const comb=acharNaLista(listas.combustiveis||[],v.combustivel||(site&&site.combustivel));
+    // nomes do nosso site -> nomes da Webmotors (Flex = "Gasolina e alcool", Hibrido = "Gasolina e eletrico")
+    const SIN_COMB={flex:'gasolina e alcool','alcool e gasolina':'gasolina e alcool','gasolina e alcool':'gasolina e alcool',etanol:'alcool',hibrido:'gasolina e eletrico','hibrido plug-in':'gasolina e eletrico','gasolina e eletrico':'gasolina e eletrico',eletrico:'eletrico',gnv:'gasolina e gas natural'};
+    const combSite=normWM(v.combustivel||(site&&site.combustivel));
+    const comb=acharNaLista(listas.combustiveis||[],SIN_COMB[combSite]||combSite);
     const portasTxt=String(v.portas||(site&&site.portas)||'4');
     const ref=db.collection('webmotors_anuncios').doc(chave);
     const ant=(await ref.get()).data()||{};
