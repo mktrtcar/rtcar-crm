@@ -18,18 +18,19 @@ const db = admin.firestore();
    6. lead vendido no CRM sem termo aprovado
    So' LE - nao corrige nada. Aviso diario 18h30 (seg-sab) pra Aline via mensagens_avulsas. */
 const EMAILS_GESTOR_CV=['contato@rtcar.com.br','marcela@rtcar.com.br','rafael@rtcar.com.br','milena@rtcar.com.br'];
-const ORIGENS_NAO_VENDA=['compra','repasse','consignado','teste'];
+// 30/11/2026: repasse e' venda (o dashboard do termo conta) - so' compra/consignado/teste nao sao venda
+const ORIGENS_NAO_VENDA=['compra','consignado','teste'];
 const n=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-z0-9]/g,'');
 const primeiroNome=s=>n(String(s||'').trim().split(/\s+/)[0]);
 // nomes de origem do termo x do CRM que sao a mesma coisa
-const ORIGEM_IGUAL={olx:'olx',webmotors:'webmotors',litoralcar:'litoralcar',googlesite:'google',google:'google',telefonemeta:'telefone',telefone:'telefone',passantes:'loja',loja:'loja'};
+const ORIGEM_IGUAL={olx:'olx',webmotors:'webmotors',litoralcar:'litoralcar',googlesite:'google',google:'google',telefonemeta:'telefone',telefone:'telefone',passantes:'loja',passante:'loja',loja:'loja',mybusinesspostagensparticulares:'mybusiness',mybusiness:'mybusiness'};
 const origemN=s=>{const k=n(s);return ORIGEM_IGUAL[k]||k;};
 const mesDe=dt=>{const m=String(dt||'').match(/(\d{2})\/(\d{2})\/(\d{4})/);return m?{mes:+m[2],ano:+m[3]}:null;};
 const telN=t=>String(t||'').replace(/\D/g,'').slice(-8);
 
 async function conferir(mes,ano){
   const termosDoc=(await db.collection('rtcar').doc('termos').get()).data()||{};
-  const termos=(termosDoc.T||[]).filter(t=>{const d=mesDe(t.dt);return d&&d.mes===mes&&d.ano===ano&&t.st==='approved'&&(t.tp||'VENDA FINAL')!=='VENDA REPASSE';});
+  const termos=(termosDoc.T||[]).filter(t=>{const d=mesDe(t.dt);return d&&d.mes===mes&&d.ano===ano&&t.st==='approved';});
   const leadsArr=(await db.collection('leads').get()).docs.map(d=>({id:d.id,...d.data()}));
   const leads=Object.fromEntries(leadsArr.map(l=>[l.id,l]));
   const itens=[];const usados=new Set();
