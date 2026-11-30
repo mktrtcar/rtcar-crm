@@ -3400,7 +3400,7 @@ const PLATAFORMAS_ANUNCIO=[
   {id:'olx',nome:'OLX',cor:'#7c1fa2',ativa:true},
   {id:'mobiauto',nome:'Mobiauto',cor:'#00a19a',ativa:false},
   {id:'napista',nome:'Na Pista',cor:'#1e63c9',ativa:true},
-  {id:'webmotors',nome:'WebMotors',cor:'#e2001a',ativa:false},
+  {id:'webmotors',nome:'WebMotors',cor:'#e2001a',ativa:true},
 ];
 const LITORALCAR_FN_BASE='https://southamerica-east1-rtcarprograma.cloudfunctions.net';
 // Marcas de moto conhecidas - so pra sugerir a categoria de partida no
@@ -3504,6 +3504,7 @@ async function initPlataformasAnuncio(){
   carregarLitoralNoAr();
   carregarStatusOLX();
   carregarStatusNapista();
+  carregarStatusWebmotors();
 }
 /* LitoralCar: o que esta' DE FATO no ar (05/11/2026, "tem que deixar o botao
    certo"). Antes o botao so' via o que o NOSSO sistema publicou; anuncio feito
@@ -3823,6 +3824,103 @@ async function despublicarOLX(placa,btn){
   catch(e){console.error(e);alert('Não deu para tirar da OLX: '+e.message);}
   finally{carregarStatusOLX();}
 }
+/* Webmotors - integracao propria (30/11/2026, Aline "pode montar"). Credencial
+   Estoque terceiro "RT Car CRM" no Cockpit. webmotorsStatus diz o que esta' no ar
+   (inclusive o que o Autoconf publicou) e o que o NOSSO sistema mandou. Publicar e'
+   manual, carro a carro, com marca/modelo/versao da lista da Webmotors. */
+function wmNormPlaca(p){p=String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(p.length===7&&/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p))p=p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5);return p;}
+async function carregarStatusWebmotors(){
+  G.pf.wm=null;let r=null,erro='';
+  try{r=await litoralCarFetch('webmotorsStatus');}catch(e){erro=e.message||'erro';}
+  const porPlaca={};((r&&r.anuncios)||[]).forEach(a=>{const k=wmNormPlaca(a.placa);if(k)porPlaca[k]=a;});
+  const nossos={};Object.entries((r&&r.nossos)||{}).forEach(([k,x])=>{nossos[wmNormPlaca(k)]=x;});
+  G.pf.wm={erro,porPlaca,nossos,total:((r&&r.anuncios)||[]).length,planos:(r&&r.planos)||[]};
+  renderPlataformasAnuncio();
+}
+function wmBotao(v,p){
+  const span=t=>`<span style="background:var(--bg3);color:var(--tx3);border-radius:6px;padding:5px 10px;font-size:11px">${t}</span>`;
+  const w=G.pf.wm;if(!w)return span(p.nome+': carregando...');
+  if(w.erro)return `<span style="background:var(--bg3);color:var(--tx3);border-radius:6px;padding:5px 10px;font-size:11px" title="${String(w.erro).replace(/"/g,'')}">${p.nome}: indisponível</span>`;
+  if(v.zeroKm)return span(p.nome+': 0 km pelo Autoconf');
+  const k=wmNormPlaca(v.placa),a=w.porPlaca[k],nosso=w.nossos[k];
+  if(nosso&&nosso.status==='erro'&&!a)return `<button class="btn btn-outline btn-sm" style="font-size:11px;border-color:#c0392b;color:#c0392b" title="${String(nosso.erro||'').replace(/"/g,'').slice(0,300)}" onclick="publicarWebmotors('${v.placa}',this)">${p.nome}: erro - tentar de novo</button>`;
+  if(a){const nossoNoAr=nosso&&nosso.codigo&&String(nosso.codigo)===String(a.codigo);
+    return `<span class="btn btn-outline btn-sm" style="font-size:11px;border-color:${p.cor};color:${p.cor};cursor:default" title="Anúncio nº ${a.codigo}${nossoNoAr?'':' - feito pelo Autoconf'}"><i class="ti ti-check"></i> ${p.nome}: Publicado${nossoNoAr?'':' (Autoconf)'}</span>`
+      +(nossoNoAr?`<button class="btn btn-outline btn-sm" style="font-size:11px;color:#6b7280" title="Tirar este anúncio da Webmotors" onclick="despublicarWebmotors('${v.placa}',this)">✕</button>`:'');}
+  return `<button class="btn btn-outline btn-sm" style="font-size:11px" onclick="publicarWebmotors('${v.placa}',this)">${p.nome}: Publicar</button>`;
+}
+async function wmCatalogoLista(marca,modelo){
+  const q=new URLSearchParams();if(marca)q.set('marca',marca);if(modelo)q.set('modelo',modelo);
+  const r=await litoralCarFetch('webmotorsCatalogo'+(q.toString()?'?'+q.toString():''));return r.itens||[];
+}
+function wmEscolherDados(v){
+  return new Promise(async resolve=>{
+    const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;');
+    const ov=document.createElement('div');
+    ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center';
+    ov.innerHTML='<div style="background:var(--bg2,#fff);color:var(--tx,#111);border-radius:12px;padding:20px;width:min(520px,94vw);max-height:90vh;overflow:auto;font-size:13px"><div style="font-weight:700;font-size:16px;margin-bottom:6px">Publicar na Webmotors</div><div style="color:var(--tx3,#666)">Carregando a lista de marcas da Webmotors...</div></div>';
+    document.body.appendChild(ov);
+    const fechar=x=>{ov.remove();resolve(x);};
+    let marcas=[];
+    try{marcas=await wmCatalogoLista();await litoralCarFetch('webmotorsCatalogo?extra=1');}catch(e){alert('A Webmotors não respondeu a lista de marcas: '+e.message);fechar(null);return;}
+    const lbl='display:block;font-size:11px;font-weight:700;color:var(--tx3,#666);margin:10px 0 4px';
+    const inp='width:100%;padding:8px;border:1px solid var(--bdr,#ccc);border-radius:8px;background:var(--bg,#fff);color:inherit;font-size:13px;box-sizing:border-box';
+    const opts=(ls,sel)=>'<option value="">(escolha)</option>'+ls.map(x=>'<option value="'+esc(x.id)+'"'+(x.id===sel?' selected':'')+'>'+esc(x.nome)+'</option>').join('');
+    ov.firstChild.innerHTML='<div style="font-weight:700;font-size:16px;margin-bottom:4px">Publicar na Webmotors</div>'
+      +'<div style="color:var(--tx3,#666)">'+esc([v.marca,v.modelo,v.versao].filter(Boolean).join(' '))+' · '+esc(v.placa)+' · '+(v.preco?'R$ '+esc(v.preco):'sem preço')+'</div>'
+      +'<label style="'+lbl+'">MARCA (lista da Webmotors)</label><select id="wme-marca" style="'+inp+'">'+opts(marcas,olxMelhor(marcas,v.marca))+'</select>'
+      +'<label style="'+lbl+'">MODELO</label><select id="wme-modelo" style="'+inp+'"><option value="">(escolha a marca)</option></select>'
+      +'<label style="'+lbl+'">VERSÃO</label><select id="wme-versao" style="'+inp+'"><option value="">(escolha o modelo)</option></select>'
+      +'<label style="'+lbl+'">ANO DO MODELO</label><input id="wme-ano" style="'+inp+'" value="'+esc(v.anoModelo||'')+'">'
+      +'<div style="font-size:11px;color:var(--tx3,#666);margin-top:8px">Fotos, descrição, km, cor, câmbio e combustível vêm do site.</div>'
+      +'<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px"><button class="btn btn-outline btn-sm" id="wme-cancelar">Cancelar</button><button class="btn btn-red btn-sm" id="wme-ok">Publicar</button></div>';
+    const $=id=>ov.querySelector('#'+id);
+    const carregarVersoes=async(sugerir)=>{
+      const sel=$('wme-versao');if(!$('wme-modelo').value){sel.innerHTML='<option value="">(escolha o modelo)</option>';return;}
+      sel.innerHTML='<option value="">carregando...</option>';
+      try{const ano=String(v.anoModelo||'');let vs=await wmCatalogoLista('',$('wme-modelo').value);const doAno=vs.filter(x=>!ano||!(x.anos||[]).length||(x.anos||[]).includes(ano));if(doAno.length)vs=doAno;
+        sel.innerHTML=opts(vs,sugerir?olxMelhor(vs,v.versao):'');}
+      catch(e){sel.innerHTML='<option value="">não carregou - tente de novo</option>';}
+    };
+    const carregarModelos=async(sugerir)=>{
+      const sel=$('wme-modelo');if(!$('wme-marca').value){sel.innerHTML='<option value="">(escolha a marca)</option>';return carregarVersoes(false);}
+      sel.innerHTML='<option value="">carregando...</option>';
+      try{const ms=await wmCatalogoLista($('wme-marca').value);sel.innerHTML=opts(ms,sugerir?olxMelhor(ms,v.modelo,String(v.modelo||'').split(/\s+/)[0]):'');}
+      catch(e){sel.innerHTML='<option value="">não carregou - tente de novo</option>';}
+      await carregarVersoes(sugerir);
+    };
+    $('wme-marca').onchange=()=>carregarModelos(false);
+    $('wme-modelo').onchange=()=>carregarVersoes(false);
+    $('wme-cancelar').onclick=()=>fechar(null);
+    ov.onclick=e=>{if(e.target===ov)fechar(null);};
+    $('wme-ok').onclick=()=>{
+      if(!$('wme-marca').value||!$('wme-modelo').value||!$('wme-versao').value){alert('Escolha marca, modelo e versão da lista da Webmotors.');return;}
+      const ano=$('wme-ano').value.replace(/\D/g,'');if(ano.length!==4){alert('Ano do modelo com 4 números (ex.: 2020).');return;}
+      fechar({marcaId:$('wme-marca').value,modeloId:$('wme-modelo').value,versaoId:$('wme-versao').value,anoModelo:ano});
+    };
+    carregarModelos(true);
+  });
+}
+async function publicarWebmotors(placa,btn){
+  const v=(G.pf.veiculos||[]).find(x=>x.placa===placa);if(!v)return;
+  const escolha=await wmEscolherDados(v);if(!escolha)return;
+  const txt=btn?btn.innerHTML:'';if(btn){btn.disabled=true;btn.innerHTML='<span class="spin"></span> Enviando...';}
+  try{
+    const r=await litoralCarFetch('webmotorsPublicar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...escolha,placa:v.placa,km:v.km||'',preco:v.preco||'',cor:v.cor||''})});
+    toast('Publicado na Webmotors (anúncio '+r.codigo+', '+r.fotos+' fotos)','green',7000);
+  }catch(e){console.error(e);alert('A Webmotors não aceitou: '+e.message);}
+  finally{if(btn&&document.body.contains(btn)){btn.disabled=false;btn.innerHTML=txt;}carregarStatusWebmotors();}
+}
+async function despublicarWebmotors(placa,btn){
+  const v=(G.pf.veiculos||[]).find(x=>x.placa===placa)||{};
+  const k=wmNormPlaca(placa),a=(G.pf.wm&&G.pf.wm.porPlaca[k])||{};
+  if(!a.codigo)return;
+  if(!confirm('Tirar '+([v.marca,v.modelo].filter(Boolean).join(' ')||placa)+' da Webmotors?'))return;
+  if(btn)btn.disabled=true;
+  try{await litoralCarFetch('webmotorsDespublicar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({codigo:a.codigo,placa:v.placa||placa})});toast('Anúncio tirado da Webmotors','green');}
+  catch(e){console.error(e);alert('Não deu para tirar da Webmotors: '+e.message);}
+  finally{carregarStatusWebmotors();}
+}
 /* Na Pista - integracao propria (26/11/2026). Mesmo jeito da OLX: o servidor
    (napistaStatus) diz se esta' conectada, o que a Na Pista tem no ar (por placa)
    e o que o NOSSO sistema publicou (napista_anuncios). */
@@ -3930,7 +4028,7 @@ async function despublicarNapista(placa,btn){
   finally{carregarStatusNapista();}
 }
 window.napistaConectar=napistaConectar;window.publicarNapista=publicarNapista;window.despublicarNapista=despublicarNapista;
-window.olxConectar=olxConectar;window.publicarOLX=publicarOLX;window.despublicarOLX=despublicarOLX;
+window.olxConectar=olxConectar;window.publicarOLX=publicarOLX;window.publicarWebmotors=publicarWebmotors;window.despublicarWebmotors=despublicarWebmotors;window.despublicarOLX=despublicarOLX;
 window.mlDestacar=mlDestacar;window.pfAlternarNaoAnunciar=pfAlternarNaoAnunciar;window.publicarMercadoLivre=publicarMercadoLivre;window.publicarPendentesMercadoLivre=publicarPendentesMercadoLivre;
 function pfAnuncioML(v){
   if(!G.pf.mlMap)return null;
@@ -4076,6 +4174,7 @@ function renderPlataformasAnuncio(){
           if(p.id==='site')return siteBotao(v,p);
           if(p.id==='olx')return olxBotao(v,p);
           if(p.id==='napista')return npBotao(v,p);
+          if(p.id==='webmotors')return wmBotao(v,p);
           if(p.id==='mercadolivre'){
             if(G.pf.mlErro)return`<span style="background:var(--bg3);color:var(--tx3);border-radius:6px;padding:5px 10px;font-size:11px" title="${String(G.pf.mlErro).replace(/"/g,'')}">${p.nome}: indisponível</span>`;
             if(!G.pf.mlMap)return`<span style="background:var(--bg3);color:var(--tx3);border-radius:6px;padding:5px 10px;font-size:11px">${p.nome}: carregando...</span>`;
