@@ -167,12 +167,29 @@ function atribuirVendedorRodizio() {
    Resgate (ver getLeadsParaResgatarSemResposta) — não faz mais sentido ter
    4 passos espalhados até 24h como antes, já que o lead nem chega a ficar
    tanto tempo aqui. Um nudge leve na metade do prazo e é isso. */
+/* 29/11/2026 (Aline): "a Eva nao pode mandar pra Resgate com 4 horas, a gente
+   esta perdendo cliente — tem cliente que nao responde num dia mas responde
+   no outro". Agora sao 3 tentativas e o lead so vai pra Resgate depois de 24h.
+   "horas" = tempo desde a ULTIMA mensagem da Eva (cada passo conta a partir do
+   anterior). As tentativas so saem de dia (HORARIO_FOLLOWUP, 8h-20h59 de SP):
+   se o passo vencer de noite, espera ate as 8h. Exemplo: lead 10h -> 12h,
+   16h, 8h do dia seguinte -> Resgate as 11h do dia seguinte. */
 const FOLLOWUP_STEPS = [
   {
     horas: 2,
     instrucao: 'Retome o contato de forma leve, como continuação natural da conversa, sem parecer cobrança. Pergunte se o cliente conseguiu pensar sobre o veículo ou se ficou alguma dúvida. Mantenha tom tranquilo e disponível.',
   },
+  {
+    horas: 4,
+    instrucao: 'Segunda tentativa, algumas horas depois. Não repita a mensagem anterior. Traga um motivo novo e útil para responder: ofereça mandar mais fotos ou um vídeo do veículo, ou contar algum detalhe (estado, revisões, opcionais). Termine com uma pergunta simples e fácil de responder.',
+  },
+  {
+    horas: 8,
+    instrucao: 'Última tentativa por mensagem. Seja breve e cordial. Diga que, se for mais fácil, um consultor pode ligar, e pergunte qual o melhor horário para isso. Deixe claro que o veículo ainda está disponível e que a RT Car está à disposição, sem pressionar.',
+  },
 ];
+const HORARIO_FOLLOWUP = { inicio: 8, fim: 21 }; // manda das 8h ate 20h59 (horario de SP)
+const podeMandarFollowUpAgora = (d = new Date()) => { const { hora } = horaSP(d); return hora >= HORARIO_FOLLOWUP.inicio && hora < HORARIO_FOLLOWUP.fim; };
 const INTERVALO_FOLLOWUP_MS = 15 * 60 * 1000; // checa a cada 15min — steps são em horas, não precisa de granularidade fina
 
 /* Liga/desliga nota de voz nas respostas da conversa (não na saudação
@@ -195,7 +212,8 @@ const PADRAO_PRECO = /r\$\s?\d|\b\d{1,3}(\.\d{3})+\s*reais\b|\bfinanciamento\b|\
    tela do Marketing/I.A. aberta (rtcar-modulos.html,
    resgatarLeadsIaSemRespostaMk, agora desativada) — rodando aqui no eloa-bot
    funciona sempre, e consegue avisar a Aline por WhatsApp na hora. */
-const RESGATE_TIMEOUT_HORAS = 4;
+const RESGATE_TIMEOUT_HORAS = 24; // 29/11/2026: era 4h (Aline: "so depois de 24 horas")
+const RESGATE_HORAS_APOS_ULTIMA = 3; // depois da ultima tentativa, espera mais 3h antes do Resgate
 const WHATSAPP_ALINE = jidDeEnv(process.env.WHATSAPP_ALINE); // vem do .env (ver .env.example)
 
 function normalizarTxt(s) {
@@ -1085,6 +1103,7 @@ async function cicloPoll() {
    Não mexe em leads onde o cliente respondeu por último (o fluxo normal via
    responderComIA já cuida desses) nem em quem já recebeu os 4 steps. */
 async function getLeadsParaFollowUp() {
+  if (!podeMandarFollowUpAgora()) return []; // de noite nao manda: espera as 8h
   const leads = await fbList('leads');
   const agora = Date.now();
   return leads.filter((l) => {
@@ -1111,8 +1130,12 @@ async function getLeadsParaResgatarSemResposta() {
     if (!l.eloaEnviadoEm || l.eloaEnviadoEm === 'NUMERO_INVALIDO' || l.eloaEnviadoEm === 'NUMERO_INVALIDO_CONFIRMADO') return false;
     const conversa = l.conversaEloa || [];
     if (!conversa.length || conversa[conversa.length - 1].role !== 'model') return false;
-    const horasPassadas = (agora - new Date(l.eloaEnviadoEm).getTime()) / 3600000;
-    return horasPassadas >= RESGATE_TIMEOUT_HORAS;
+    // 29/11/2026: so depois das 3 tentativas, 24h desde o primeiro contato e
+    // 3h desde a ultima mensagem da Eva (antes: 4h desde o primeiro contato)
+    if ((l.followUpStep || 0) < FOLLOWUP_STEPS.length) return false;
+    const horasDesdeInicio = (agora - new Date(l.eloaEnviadoEm).getTime()) / 3600000;
+    const horasDesdeUltima = (agora - new Date(l.ultimaMensagemEm || l.eloaEnviadoEm).getTime()) / 3600000;
+    return horasDesdeInicio >= RESGATE_TIMEOUT_HORAS && horasDesdeUltima >= RESGATE_HORAS_APOS_ULTIMA;
   });
 }
 
@@ -1129,14 +1152,15 @@ async function notificarAlineResgate(lead) {
   } catch (e) {
     console.error(`Erro ao validar número da Aline pra avisar sobre o resgate de ${lead.id}, tentando mesmo assim:`, e.message);
   }
-  const texto = `🔄 Lead movido pra Resgate (não respondeu em ${RESGATE_TIMEOUT_HORAS}h)\nCliente: ${lead.clienteNome || lead.id}\nTelefone: ${lead.clienteTel || '-'}\nVeículo: ${lead.veiculo || '-'}`;
+  const texto = `🔄 Lead movido pra Resgate (não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva em ${RESGATE_TIMEOUT_HORAS}h)\nCliente: ${lead.clienteNome || lead.id}\nTelefone: ${lead.clienteTel || '-'}\nVeículo: ${lead.veiculo || '-'}`;
   await sock.sendMessage(destino, { text: texto });
 }
 
 async function resgatarLeadSemResposta(lead) {
-  const motivo = `Cliente não respondeu à Eva em ${RESGATE_TIMEOUT_HORAS}h — movido automaticamente para Resgate.`;
+  const respondeuAlgo = (lead.conversaEloa || []).some((m) => m.role === 'user');
+  const motivo = `Cliente não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva em ${RESGATE_TIMEOUT_HORAS}h${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — movido automaticamente para Resgate.`;
   const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'purple', acao: '🔄 Movido automaticamente para Resgate', obs: motivo, by: 'Eva' }];
-  await fbUpdate('leads', lead.id, { st: 'resgate', resgatado: true, nuncaRespondeu: true, resgateMotivo: motivo, historico });
+  await fbUpdate('leads', lead.id, { st: 'resgate', resgatado: true, nuncaRespondeu: !respondeuAlgo, resgateMotivo: motivo, historico });
   console.log(`🔄 ${lead.clienteNome} (${lead.id}) movido pra Resgate — sem resposta em ${RESGATE_TIMEOUT_HORAS}h.`);
 }
 
