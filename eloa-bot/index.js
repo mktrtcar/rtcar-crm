@@ -1468,7 +1468,7 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
     } else {
       const ad = dadosDoAnuncio(msg);
       const urlAd = String((ad && (ad.sourceUrl || ad.mediaUrl)) || '');
-      const origem = ad ? (/instagram/i.test(urlAd) ? 'Instagram' : 'Facebook') : (/vi no site/i.test(texto) ? 'Google + Site' : 'Telefone'); // mensagem pronta do botao do site
+      const origem = ad ? (/instagram/i.test(urlAd) ? 'Instagram' : 'Facebook') : (/vi no site|google/i.test(texto) ? 'Google + Site' : 'Telefone'); // mensagem pronta do botao do site ou do anuncio do Google ("Vi no Google...", 30/11/2026)
       const tituloAd = ad ? [ad.title, ad.body].filter(Boolean).join(' — ') : '';
       const veiculoAd = (tituloAd && buscarVeiculoNoTexto(tituloAd)) || (texto && buscarVeiculoNoTexto(texto)) || null;
       // 31/10/2026 (pedido da Aline): anuncio de COMPRA ("vendemos seu carro")
