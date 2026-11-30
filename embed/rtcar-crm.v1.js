@@ -3213,9 +3213,15 @@ function olxFora(v){
   return (c.length===1?c[0]:c.find(a=>mod&&nb(a.t).replace(/ /g,'').includes(mod.replace(/ /g,''))))||null;
 }
 function olxChave(v){return String(v.placa||'').toUpperCase().replace(/[^A-Z0-9_-]/g,'').slice(0,19);}
+/* 30/11/2026 (Aline: "por que tem OLX: Publicar em vermelho?"): 36 carros ja'
+   estavam no ar e a tela dizia "Publicar". A placa vem do sistema com hifen
+   e/ou no formato Mercosul (MKD-2G40) e o anuncio foi gravado na OLX sem hifen
+   ou no formato antigo (MKD2640). Compara as duas pela placa normalizada. */
+function olxNormPlaca(p){p=String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(p.length===7&&/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p))p=p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5);return p;}
+function olxBuscaNorm(mapa,k){if(mapa[k])return mapa[k];const n=olxNormPlaca(k);if(!n)return undefined;const ch=Object.keys(mapa).find(x=>olxNormPlaca(x)===n);return ch?mapa[ch]:undefined;}
 function olxAnuncio(v){
   const o=G.pf.olx;if(!o)return null;const k=olxChave(v);
-  const pub=o.publicados[k],nosso=o.nossos[k];
+  const pub=olxBuscaNorm(o.publicados,k),nosso=olxBuscaNorm(o.nossos,k);
   if(!pub&&!nosso)return null;
   if(nosso&&/removido/.test(nosso.status)&&!pub)return null;
   return{id:k,listId:(pub&&pub.listId)||'',link:(pub&&pub.link)||'',status:(pub&&pub.status)||(nosso&&nosso.status)||'',erro:(nosso&&nosso.status==='erro')?nosso.erro:''};
