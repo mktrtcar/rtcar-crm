@@ -63,7 +63,8 @@ async function autenticarWM(){
     `<cnpj>${WM_CNPJ}</cnpj><email>${xmlEsc(WM_EMAIL)}</email><senha>${xmlEsc(WM_SENHA.value())}</senha>`);
   const hash=tagWM(r.xml,'HashAutenticacao'),codigo=tagWM(r.xml,'CodigoRetorno');
   // Login errado vem com HTTP 200, HashAutenticacao='Erro na Autenticacao' e CodigoRetorno=400
-  const ok=r.status===200&&hash&&!/erro/i.test(hash)&&(!codigo||codigo==='0'||codigo==='200');
+  // 30/11/2026: credencial Estoque terceiro devolve hash valido com CodigoRetorno 500 - aceita o hash e deixa o ObterEstoqueAtual dizer se vale
+  const ok=r.status===200&&hash&&!/erro/i.test(hash)&&hash.length>20;
   return{http:r.status,hash:ok?hash:'',codigoRetorno:codigo,mensagem:ok?'':hash,erro:ok?'':(tagWM(r.xml,'faultstring')||r.xml.slice(0,600))};
 }
 exports.webmotorsTestarAcesso=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:120},async(req,res)=>{
