@@ -1172,6 +1172,28 @@ async function notificarAlineResgate(lead) {
 
 async function resgatarLeadSemResposta(lead) {
   const respondeuAlgo = (lead.conversaEloa || []).some((m) => m.role === 'user');
+  /* 29/11/2026 (Aline): vendedor NAO recebe lead com numero incorreto, que nao
+     da' pra ligar ou sem WhatsApp. Confere de novo na hora (formato + WhatsApp).
+     Se a checagem do WhatsApp der erro (conexao instavel), nao decide nada:
+     tenta de novo no proximo ciclo, pra nao descartar numero bom por engano. */
+  const digitos = String(lead.clienteTel || '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
+  let temWhatsApp = false, erroChecagem = false;
+  if (digitos.length === 10 || digitos.length === 11) {
+    for (const jid of candidatosJid(lead.clienteTel)) {
+      try {
+        const check = await sock.onWhatsApp(jid.split('@')[0]);
+        if (check?.[0]?.exists) { temWhatsApp = true; break; }
+      } catch (e) { erroChecagem = true; }
+    }
+  }
+  if (!temWhatsApp && erroChecagem) { console.error(`Não deu pra conferir o WhatsApp de ${lead.id} agora — tenta no próximo ciclo.`); return; }
+  if (!temWhatsApp) {
+    const motivoInv = 'Número incorreto ou sem WhatsApp — NÃO foi enviado pro vendedor ligar.';
+    const historicoInv = [...(lead.historico || []), { dt: agoraDt(), icone: 'purple', acao: '🔄 Movido automaticamente para Resgate', obs: motivoInv, by: 'Eva' }];
+    await fbUpdate('leads', lead.id, { st: 'resgate', resgatado: true, numeroInvalido: true, resgateMotivo: motivoInv, historico: historicoInv });
+    console.log(`🔄 ${lead.clienteNome} (${lead.id}) número incorreto/sem WhatsApp — Resgate, sem vendedor.`);
+    return;
+  }
   const captador = await atribuirVendedorRodizio();
   const agora = new Date().toISOString();
   const motivo = `Cliente não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — passado pro vendedor ${captador} tentar uma LIGAÇÃO.`;
