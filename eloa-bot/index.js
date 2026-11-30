@@ -169,11 +169,11 @@ function atribuirVendedorRodizio() {
    tanto tempo aqui. Um nudge leve na metade do prazo e é isso. */
 /* 29/11/2026 (Aline): "a Eva nao pode mandar pra Resgate com 4 horas, a gente
    esta perdendo cliente — tem cliente que nao responde num dia mas responde
-   no outro". Agora sao 3 tentativas e o lead so vai pra Resgate depois de 24h.
+   no outro". Agora sao 3 tentativas (2h, +4h, +4h) e depois o lead vai pro vendedor ligar (ver RESGATE_TIMEOUT_HORAS) - em dia de semana, ~21-23h depois.
    "horas" = tempo desde a ULTIMA mensagem da Eva (cada passo conta a partir do
    anterior). As tentativas so saem de dia (HORARIO_FOLLOWUP, 8h-20h59 de SP):
    se o passo vencer de noite, espera ate as 8h. Exemplo: lead 10h -> 12h,
-   16h, 8h do dia seguinte -> Resgate as 11h do dia seguinte. */
+   16h, 20h -> vendedor as 8h do dia seguinte. */
 const FOLLOWUP_STEPS = [
   {
     horas: 2,
@@ -184,7 +184,7 @@ const FOLLOWUP_STEPS = [
     instrucao: 'Segunda tentativa, algumas horas depois. Não repita a mensagem anterior. Traga um motivo novo e útil para responder: ofereça mandar mais fotos ou um vídeo do veículo, ou contar algum detalhe (estado, revisões, opcionais). Termine com uma pergunta simples e fácil de responder.',
   },
   {
-    horas: 8,
+    horas: 4,
     instrucao: 'Última tentativa por mensagem. Seja breve e cordial. Diga que, se for mais fácil, um consultor pode ligar, e pergunte qual o melhor horário para isso. Deixe claro que o veículo ainda está disponível e que a RT Car está à disposição, sem pressionar.',
   },
 ];
@@ -212,8 +212,21 @@ const PADRAO_PRECO = /r\$\s?\d|\b\d{1,3}(\.\d{3})+\s*reais\b|\bfinanciamento\b|\
    tela do Marketing/I.A. aberta (rtcar-modulos.html,
    resgatarLeadsIaSemRespostaMk, agora desativada) — rodando aqui no eloa-bot
    funciona sempre, e consegue avisar a Aline por WhatsApp na hora. */
-const RESGATE_TIMEOUT_HORAS = 24; // 29/11/2026: era 4h (Aline: "so depois de 24 horas")
-const RESGATE_HORAS_APOS_ULTIMA = 3; // depois da ultima tentativa, espera mais 3h antes do Resgate
+/* 29/11/2026 (Aline, 2a mudanca do dia): NENHUM lead vai mais sozinho pra
+   Resgate. Depois das 4 mensagens da Eva (saudacao + 3 tentativas) sem
+   resposta, o lead vai pra ATENDIMENTO com um vendedor do rodizio, com o
+   aviso "CLIENTE NAO RESPONDEU A IA, TENTE UMA LIGACAO" (copia pra Aline).
+   Resgate passa a ser decisao do vendedor, depois de tentar ligar.
+   So' entrega com a loja aberta (seg-sex 8h-19h, sab 8h-13h): lead que vence
+   de noite ou domingo espera a loja abrir, pra o vendedor poder ligar na hora. */
+const RESGATE_TIMEOUT_HORAS = 8; // minimo desde a 1a mensagem da Eva (antes ia pra Resgate com 4h)
+const RESGATE_HORAS_APOS_ULTIMA = 2; // depois da ultima tentativa, espera mais 2h
+function lojaAberta(d = new Date()) {
+  const { hora, dia } = horaSP(d);
+  if (dia === 'Sun') return false;
+  if (dia === 'Sat') return hora >= 8 && hora < 13;
+  return hora >= 8 && hora < 19;
+}
 const WHATSAPP_ALINE = jidDeEnv(process.env.WHATSAPP_ALINE); // vem do .env (ver .env.example)
 
 function normalizarTxt(s) {
@@ -1123,6 +1136,7 @@ async function getLeadsParaFollowUp() {
    nunca respondeu nada — última mensagem da conversa é da própria Eloá, e já
    se passaram RESGATE_TIMEOUT_HORAS desde o primeiro contato. */
 async function getLeadsParaResgatarSemResposta() {
+  if (!lojaAberta()) return []; // vendedor so recebe com a loja aberta
   const leads = await fbList('leads');
   const agora = Date.now();
   return leads.filter((l) => {
@@ -1130,8 +1144,8 @@ async function getLeadsParaResgatarSemResposta() {
     if (!l.eloaEnviadoEm || l.eloaEnviadoEm === 'NUMERO_INVALIDO' || l.eloaEnviadoEm === 'NUMERO_INVALIDO_CONFIRMADO') return false;
     const conversa = l.conversaEloa || [];
     if (!conversa.length || conversa[conversa.length - 1].role !== 'model') return false;
-    // 29/11/2026: so depois das 3 tentativas, 24h desde o primeiro contato e
-    // 3h desde a ultima mensagem da Eva (antes: 4h desde o primeiro contato)
+    // 29/11/2026: so depois das 3 tentativas e 2h desde a ultima mensagem da
+    // Eva, com a loja aberta (antes: Resgate 4h depois do primeiro contato)
     if ((l.followUpStep || 0) < FOLLOWUP_STEPS.length) return false;
     const horasDesdeInicio = (agora - new Date(l.eloaEnviadoEm).getTime()) / 3600000;
     const horasDesdeUltima = (agora - new Date(l.ultimaMensagemEm || l.eloaEnviadoEm).getTime()) / 3600000;
@@ -1158,10 +1172,53 @@ async function notificarAlineResgate(lead) {
 
 async function resgatarLeadSemResposta(lead) {
   const respondeuAlgo = (lead.conversaEloa || []).some((m) => m.role === 'user');
-  const motivo = `Cliente não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva em ${RESGATE_TIMEOUT_HORAS}h${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — movido automaticamente para Resgate.`;
-  const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'purple', acao: '🔄 Movido automaticamente para Resgate', obs: motivo, by: 'Eva' }];
-  await fbUpdate('leads', lead.id, { st: 'resgate', resgatado: true, nuncaRespondeu: !respondeuAlgo, resgateMotivo: motivo, historico });
-  console.log(`🔄 ${lead.clienteNome} (${lead.id}) movido pra Resgate — sem resposta em ${RESGATE_TIMEOUT_HORAS}h.`);
+  const captador = await atribuirVendedorRodizio();
+  const agora = new Date().toISOString();
+  const motivo = `Cliente não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — passado pro vendedor ${captador} tentar uma LIGAÇÃO.`;
+  const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'green', acao: '📞 Não respondeu a Eva — enviado pro vendedor ligar', obs: motivo, by: 'Eva' }];
+  // notificacaoVendedorEm ja' preenchido: o aviso e' este aqui (nao o generico de "novo lead")
+  await fbUpdate('leads', lead.id, { st: 'atendimento', captador, atendimento_at: agora, atendimento_end: '', naoRespondeuEva: true, naoRespondeuEvaEm: agora, nuncaRespondeu: !respondeuAlgo, notificacaoVendedorEm: agora, historico });
+  console.log(`📞 ${lead.clienteNome} (${lead.id}) não respondeu a Eva — passado pro ${captador} ligar.`);
+  await avisarVendedorLigar({ ...lead, captador, historico }, respondeuAlgo);
+}
+
+async function avisarVendedorLigar(lead, respondeuAlgo) {
+  const texto = `📞📞 CLIENTE NÃO RESPONDEU A IA — TENTE UMA LIGAÇÃO 📞📞
+
+A Eva mandou ${FOLLOWUP_STEPS.length + 1} mensagens e o cliente ${respondeuAlgo ? 'parou de responder' : 'não respondeu nenhuma'}. Muitos clientes não respondem mensagem mas atendem ligação. Ligue agora e registre no CRM se ele atendeu.
+
+👤 Cliente: ${lead.clienteNome || '-'}
+📱 Telefone: ${lead.clienteTel || '-'}
+🚗 Carro: ${lead.veiculo || '-'}
+📍 Origem: ${lead.origem || '-'}
+🆔 ${lead.id}`;
+  const numeroVendedorCru = WHATSAPP_VENDEDORES[lead.captador];
+  let vendedorJid = null;
+  if (numeroVendedorCru) {
+    try {
+      const check = await consultarWhatsAppVendedor(numeroVendedorCru);
+      if (check?.[0]?.exists) vendedorJid = check[0].jid;
+    } catch (e) {
+      console.error(`Erro ao validar número de ${lead.captador} pro aviso de ligação:`, e.message);
+    }
+  }
+  try {
+    await sock.sendMessage(vendedorJid || NOTIFICACAO_PESSOAL, { text: texto + formatarConversaResumo(lead.conversaEloa) });
+    const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'purple', acao: vendedorJid ? `📲 Aviso de ligação enviado a ${lead.captador}` : '📲 Aviso de ligação enviado (fallback pro Rubens)', obs: '', by: 'Eva' }];
+    await fbUpdate('leads', lead.id, { historico });
+  } catch (e) {
+    console.error(`Erro ao avisar ${lead.captador} pra ligar pro lead ${lead.id}:`, e.message);
+  }
+  try {
+    let destino = WHATSAPP_ALINE;
+    const check = await sock.onWhatsApp(WHATSAPP_ALINE.split('@')[0]).catch(() => null);
+    if (check?.[0]?.exists) destino = check[0].jid;
+    await sock.sendMessage(destino, { text: `(cópia) Enviado pro ${lead.captador}:
+
+` + texto });
+  } catch (e) {
+    console.error(`Erro ao mandar cópia pra Aline do aviso de ligação ${lead.id}:`, e.message);
+  }
 }
 
 /* Resgatar o lead (acima) e avisar a Aline são passos separados de propósito:
