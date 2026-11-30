@@ -36,7 +36,9 @@ async function conferir(mes,ano){
   for(const t of termos){
     const carro=((t.sv||[])[0]||{});const carroTxt=[carro.mo||carro.m,carro.pl].filter(Boolean).join(' ');
     const base={termo:t.id,vendedor:t.vndNome||'',cliente:t.by||'',carro:carroTxt,origemTermo:t.og||'',dt:t.dt};
-    let l=t.crmLeadId?leads[t.crmLeadId]:null;
+    // lead de venda criado depois e ligado pelo termoId (ex.: LEAD-1653 <- TRM-206) vale mais que o crmLeadId do termo
+    const porTermo=leadsArr.find(x=>x.termoId===t.id&&x.st==='vendido'&&!ORIGENS_NAO_VENDA.includes(n(x.origem)));
+    let l=porTermo||(t.crmLeadId?leads[t.crmLeadId]:null);
     if(!l){
       // tenta achar pelo telefone um lead vendido do mesmo mes
       const tel=telN(t.ph);const cand=tel?leadsArr.filter(x=>telN(x.clienteTel)===tel):[];
