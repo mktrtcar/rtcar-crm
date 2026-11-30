@@ -632,8 +632,10 @@ async function listarAnunciosML(token,userId){
     }
   }
   const anuncios=[];
-  for(let i=0;i<ids.length;i+=20){
-    const lote=await apiML(`/items?ids=${ids.slice(i,i+20).join(',')}&attributes=id,status,title,price,permalink,category_id,attributes,listing_type_id`,token);
+  // 30/11/2026: o ML desativou o multiget /items?ids=... pra este app (403 "Resource deprecated") -
+  // agora busca um anuncio por vez, 10 em paralelo
+  for(let i=0;i<ids.length;i+=10){
+    const lote=await Promise.all(ids.slice(i,i+10).map(id=>apiML(`/items/${id}`,token).then(body=>({body})).catch(e=>{console.error('ml item',id,e.message);return null;})));
     for(const x of lote||[]){
       const b=x&&x.body;if(!b||!b.id)continue;
       const at=id=>((b.attributes||[]).find(a=>a.id===id)||{}).value_name||'';
