@@ -180,7 +180,9 @@ async function siteDoCarro(v){
   const col=db.collection('site_veiculos');const docs=[];
   if(v.zeroKmSiteId){const d=await col.doc(String(v.zeroKmSiteId)).get();if(d.exists)docs.push(d.data());}
   else{
-    const ids=[...new Set([v.placa,v.placaFeed].filter(Boolean).map(x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,'')))];
+    // 30/11/2026: placa Mercosul (SAD5J39) x doc do site no formato antigo (SAD5939) - a janela dava 'Faltam dados: fotos no site'
+    const antigo=p=>/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p)?p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5):p;
+    const ids=[...new Set([v.placa,v.placaFeed].filter(Boolean).map(x=>String(x).toUpperCase().replace(/[^A-Z0-9]/g,'')).flatMap(p=>[p,antigo(p)]))];
     for(const id of ids){const d=await col.doc(id).get();if(d.exists)docs.push(d.data());(await col.where('placaSistema','==',id).get()).docs.forEach(x=>docs.push(x.data()));}
   }
   docs.sort((a,b)=>((a.oculto?1:0)-(b.oculto?1:0))||(((b.fotos||[]).length)-((a.fotos||[]).length)));
