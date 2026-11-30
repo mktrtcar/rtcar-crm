@@ -225,8 +225,20 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     if(acao==='IncluirCarro'||v.reenviarFotos){
       for(const u of fotos.slice(0,20)){
         try{
-          const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
-          const cf=tagWM(fx,'CodigoFoto');if(cf&&cf!=='0')fotosOk++;else errosFoto.push(tagWM(fx,'CodigoRetorno')||'?');
+          // 30/11/2026: o IncluirFotoUrl recusou as URLs do nosso Storage (retorno "21|10", sem foto) -
+          // manda o ARQUIVO em base64 (IncluirFoto); se ainda falhar, tenta por URL
+          let ok=false,ret='';
+          try{
+            const img=await fetch(u);if(!img.ok)throw new Error('download '+img.status);
+            const b64=Buffer.from(await img.arrayBuffer()).toString('base64');
+            const fx=await chamarWM('IncluirFoto',`<pByteImage>${b64}</pByteImage><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+            const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');ret='arquivo:'+(tagWM(fx,'CodigoRetorno')||'?');
+          }catch(e){ret='arquivo:'+e.message.slice(0,60);}
+          if(!ok){
+            const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+            const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');if(!ok)ret+=' url:'+(tagWM(fx,'CodigoRetorno')||'?');
+          }
+          if(ok)fotosOk++;else errosFoto.push(ret);
         }catch(e){errosFoto.push(e.message.slice(0,80));}
       }
     }
