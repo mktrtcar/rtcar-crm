@@ -66,7 +66,7 @@ async function conferir(mes,ano){
   }
   // resumo por vendedor: termos x CRM
   const porVend={};
-  termos.forEach(t=>{const k=primeiroNome(t.vndNome)||'?';(porVend[k]=porVend[k]||{termos:0,crm:0}).termos+=((t.sv||[]).length||1);});
+  termos.forEach(t=>{const k=primeiroNome(t.vndNome)||'?';(porVend[k]=porVend[k]||{termos:0,crm:0}).termos++;}); // 1 por termo (o lead e' 1 por venda; termo com 2 carros conta 1)
   leadsArr.forEach(l=>{if(l.st!=='vendido'||ORIGENS_NAO_VENDA.includes(n(l.origem)))return;const d=mesDe(l.dtVenda);if(!d||d.mes!==mes||d.ano!==ano)return;const k=primeiroNome(l.captador)||'?';(porVend[k]=porVend[k]||{termos:0,crm:0}).crm++;});
   return{mes,ano,termos:termos.length,itens,porVendedor:porVend};
 }
