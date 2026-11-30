@@ -80,3 +80,167 @@ exports.webmotorsTestarAcesso=onRequest({region:'southamerica-east1',cors:true,s
     res.json({autenticou:true,codigoRetorno:a.codigoRetorno,estoqueHttp:e.status,total:anuncios.length,anuncios,amostraXml:anuncios.length?'':e.xml.slice(0,1500)});
   }catch(err){console.error('webmotorsTestarAcesso',err);res.status(500).json({erro:err.message});}
 });
+
+/* 30/11/2026 (Aline: "pode montar") - PUBLICAR NA WEBMOTORS pelo nosso sistema, com a
+   credencial Estoque terceiro "RT Car CRM". Mesmo padrao da OLX: publicacao e' manual,
+   carro a carro, pela tela Anuncios, com marca/modelo/versao escolhidos da lista oficial
+   da Webmotors. Fotos, km, cor, cambio, combustivel, portas e descricao vem do site.
+   - webmotorsStatus: o que esta' no ar (ObterEstoqueAtual) + planos (ObterModalidade)
+     + o que o NOSSO sistema mandou (webmotors_anuncios). So' leitura.
+   - webmotorsCatalogo: marcas / modelos / versoes (+ cores, cambio, combustivel, portas).
+   - webmotorsPublicar: IncluirCarro (ou AlterarCarro se ja' tem codigo) + IncluirFotoUrl.
+   - webmotorsDespublicar: ExcluirCarro. */
+const NS_WM='www.webmotors.com.br/wsEstoqueRevendedorWebMotors';
+let hashWM={v:'',em:0};
+async function hashValido(){
+  if(hashWM.v&&Date.now()-hashWM.em<8*3600*1000)return hashWM.v; // vale ~1000 min; renova a cada 8h
+  const a=await autenticarWM();
+  if(!a.hash){const e=new Error('Webmotors recusou o login da credencial RT Car CRM: '+String(a.mensagem||a.erro||'').slice(0,200));e.status=502;throw e;}
+  hashWM={v:a.hash,em:Date.now()};return a.hash;
+}
+async function chamarWM(acao,corpo){
+  const h=await hashValido();
+  const r=await soapWM(WM_ESTOQUE,NS_WM,acao,`<pHashAutenticacao>${xmlEsc(h)}</pHashAutenticacao>${corpo||''}`);
+  if(r.status!==200){const f=tagWM(r.xml,'faultstring');if(/autentica/i.test(f))hashWM={v:'',em:0};const e=new Error(`Webmotors ${acao}: ${f||('HTTP '+r.status)}`);e.status=502;throw e;}
+  return r.xml;
+}
+const blocosWM=(xml,t)=>String(xml).match(new RegExp('<'+t+'>[\\s\\S]*?</'+t+'>','g'))||[];
+async function exigirGestorWM(req){
+  const tk=String(req.headers.authorization||'').replace(/^Bearer /,'');
+  const dec=await admin.auth().verifyIdToken(tk);
+  if(!EMAILS_GESTOR_WM.includes(String(dec.email||'').toLowerCase())){const e=new Error('Sem permissão');e.status=403;throw e;}
+  return dec;
+}
+const placaWM=p=>String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+const placaAntigaWM=p=>/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p)?p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5):p;
+const anuncioDeXml=x=>({codigo:tagWM(x,'CodigoAnuncio'),placa:tagWM(x,'Placa'),marcaId:tagWM(x,'CodigoMarca'),modeloId:tagWM(x,'CodigoModelo'),versaoId:tagWM(x,'CodigoVersao'),
+  ano:tagWM(x,'AnoDoModelo'),km:tagWM(x,'Km'),preco:tagWM(x,'PrecoVenda'),modalidade:tagWM(x,'CodigoModalidade'),tipo:tagWM(x,'TipoAnuncio'),alterado:tagWM(x,'DataUltimaAlteracao'),retorno:tagWM(x,'CodigoRetorno')});
+
+exports.webmotorsStatus=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:120},async(req,res)=>{
+  try{
+    await exigirGestorWM(req);
+    const xml=await chamarWM('ObterEstoqueAtual','');
+    const brutos=blocosWM(xml,'Anuncio');
+    const anuncios=brutos.map(anuncioDeXml);
+    let planos=[];
+    try{planos=blocosWM(await chamarWM('ObterModalidade',''),'ModalidadeWM').map(x=>({codigo:tagWM(x,'CodigoModalidade'),nome:tagWM(x,'Descricao'),tipo:tagWM(x,'TipoAnuncio'),total:tagWM(x,'QuantidadeAnunciosTotal'),usados:tagWM(x,'QuantidadeAnuncios'),fotos:tagWM(x,'PermiteFoto')}));}
+    catch(e){planos=[{erro:e.message}];}
+    const nossos={};
+    (await db.collection('webmotors_anuncios').get()).docs.forEach(d=>{const x=d.data();nossos[d.id]={codigo:x.codigo||'',status:x.status||'',erro:x.erro||'',ultimoEnvio:x.ultimoEnvio||'',fotos:x.fotos||0};});
+    res.json({conectado:true,anuncios,planos,nossos,amostra:req.query.amostra?(brutos[0]||xml.slice(0,2000)):undefined});
+  }catch(e){console.error('webmotorsStatus',e);res.status(e.status||500).json({erro:e.message});}
+});
+
+exports.webmotorsCatalogo=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:120},async(req,res)=>{
+  try{
+    await exigirGestorWM(req);
+    const {marca,modelo,extra}=req.query;
+    if(extra){ // listas fixas: cores, cambio, combustivel, portas (guardadas 7 dias)
+      const ref=db.collection('webmotors_config').doc('listas');const s=await ref.get();
+      if(s.exists&&!req.query.renovar&&Date.now()-Date.parse(s.data().em||0)<7*864e5){res.json(s.data());return;}
+      const ler=async(acao,t,cod)=>blocosWM(await chamarWM(acao,''),t).map(x=>({id:tagWM(x,cod),nome:tagWM(x,'Descricao')}));
+      const out={cores:await ler('ObterCores','CorWM','CodigoCor'),cambios:await ler('ObterCambio','TipoCambioWM','CodigoCambio'),
+        combustiveis:await ler('ObterCombustivel','CombustivelWM','CodigoCombustivel'),portas:await ler('ObterNumeroPortas','NumeroPortasWM','CodigoPortas'),em:new Date().toISOString()};
+      await ref.set(out);res.json(out);return;
+    }
+    if(modelo){
+      const xml=await chamarWM('ObterVersao',`<pCodigoModelo>${xmlEsc(modelo)}</pCodigoModelo><pDataInicioAtualizacao>1900-01-01T00:00:00</pDataInicioAtualizacao><pDataFimAtualizacao>2100-01-01T00:00:00</pDataFimAtualizacao>`);
+      res.json({itens:blocosWM(xml,'Versao').map(x=>({id:tagWM(x,'CodigoVersao'),nome:tagWM(x,'NomeVersao'),anos:[...String(x).matchAll(/<AnoModelo>(\d{4})<\/AnoModelo>/g)].map(m=>m[1])}))});return;
+    }
+    if(marca){res.json({itens:blocosWM(await chamarWM('ObterModelo',`<pCodigoMarca>${xmlEsc(marca)}</pCodigoMarca>`),'ModeloWM').map(x=>({id:tagWM(x,'CodigoModelo'),nome:tagWM(x,'NomeModelo')}))});return;}
+    res.json({itens:blocosWM(await chamarWM('ObterMarca',''),'MarcaWM').map(x=>({id:tagWM(x,'CodigoMarca'),nome:tagWM(x,'NomeMarca')}))});
+  }catch(e){console.error('webmotorsCatalogo',e);res.status(e.status||500).json({erro:e.message});}
+});
+
+async function siteDoCarroWM(v){
+  const col=db.collection('site_veiculos');const docs=[];
+  const ids=[...new Set([v.placa,v.placaFeed].filter(Boolean).map(placaWM).flatMap(p=>[p,placaAntigaWM(p)]))];
+  for(const id of ids){const d=await col.doc(id).get();if(d.exists)docs.push(d.data());(await col.where('placaSistema','==',id).get()).docs.forEach(x=>docs.push(x.data()));}
+  docs.sort((a,b)=>((a.oculto?1:0)-(b.oculto?1:0))||(((b.fotos||[]).length)-((a.fotos||[]).length)));
+  return docs[0]||null;
+}
+const normWM=s=>String(s||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,'').trim();
+function acharNaLista(lista,txt){
+  const t=normWM(txt);if(!t)return null;
+  const p=t.split(/\s+/)[0];
+  return lista.find(x=>normWM(x.nome)===t)||lista.find(x=>normWM(x.nome)===p)||lista.find(x=>t.includes(normWM(x.nome)))
+    ||(p.length>=4?lista.find(x=>normWM(x.nome).slice(0,4)===p.slice(0,4)):null)||null; // Branca x Branco, Prateado x Prata
+}
+function anuncioXml(a){
+  // ordem igual a do tipo Anuncio no WSDL; campos vazios nao vao
+  const campos=['CodigoAnuncio','CodigoModalidade','TipoAnuncio','CodigoMarca','CodigoModelo','CodigoVersao','AnoDoModelo','AnoFabricacao','Km','Placa','CodigoCambio','DescricaoCambio','NrPortas','CodigoCor','DescricaoCor','CodigoCombustivel','DescricaoCombustivel','Blindado','AdaptadoDeficientesFisicos','UnicoDono','Alienado','IpvaPago','NaoAceitaTroca','RevisadoOficinaAgendaDoCarro','RevisoesEmConcessionaria','GarantiaDeFabrica','Licenciado','Leilao','PrecoReal','PrecoVenda','Observacao'];
+  return '<pAnuncio>'+campos.filter(c=>a[c]!==undefined&&a[c]!==''&&a[c]!==null).map(c=>`<${c}>${xmlEsc(a[c])}</${c}>`).join('')+'</pAnuncio>';
+}
+
+exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:300},async(req,res)=>{
+  try{
+    if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
+    const dec=await exigirGestorWM(req);
+    const v=req.body||{};
+    const chave=placaWM(v.placa);
+    if(chave.length!==7){res.status(400).json({erro:'Placa inválida'});return;}
+    const site=await siteDoCarroWM(v);
+    const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+    const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))];
+    const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||'').replace(/\D/g,'');
+    const anoFab=String(v.anoFabricacao||String((site&&site.ano)||'').split('/')[0]||anoModelo).replace(/\D/g,'');
+    const falta=[];
+    if(!(preco>1))falta.push('preço');
+    if(!fotos.length)falta.push('fotos no site');
+    if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão da Webmotors');
+    if(!anoModelo)falta.push('ano');
+    if(falta.length){res.status(422).json({erro:'Faltam dados: '+falta.join(', ')});return;}
+    const listas=(await db.collection('webmotors_config').doc('listas').get()).data()||{};
+    const cor=acharNaLista(listas.cores||[],v.cor||(site&&site.cor));
+    const cambio=acharNaLista(listas.cambios||[],v.cambio||(site&&site.cambio));
+    const comb=acharNaLista(listas.combustiveis||[],v.combustivel||(site&&site.combustivel));
+    const portasTxt=String(v.portas||(site&&site.portas)||'4');
+    const ref=db.collection('webmotors_anuncios').doc(chave);
+    const ant=(await ref.get()).data()||{};
+    const codigoExistente=String(v.codigoAnuncio||ant.codigo||'');
+    const a={CodigoAnuncio:codigoExistente||undefined,CodigoModalidade:v.modalidade||ant.modalidade||undefined,TipoAnuncio:v.tipoAnuncio||undefined,
+      CodigoMarca:v.marcaId,CodigoModelo:v.modeloId,CodigoVersao:v.versaoId,AnoDoModelo:anoModelo,AnoFabricacao:anoFab,
+      Km:parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0,Placa:chave,
+      CodigoCambio:cambio&&cambio.id,DescricaoCambio:cambio&&cambio.nome,NrPortas:parseInt(portasTxt,10)||4,
+      CodigoCor:cor&&cor.id,DescricaoCor:cor&&cor.nome,CodigoCombustivel:comb&&comb.id,DescricaoCombustivel:comb&&comb.nome,
+      Blindado:'N',PrecoVenda:preco,
+      Observacao:String((site&&site.descricao)||'Venha conhecer na RT Car, em Brusque/SC!').replace(/\s+/g,' ').slice(0,1500)};
+    if(v.soMontar){res.json({ok:true,soMontar:true,xml:anuncioXml(a),cor,cambio,comb});return;} // conferir antes de enviar
+    const acao=codigoExistente?'AlterarCarro':'IncluirCarro';
+    const xml=await chamarWM(acao,anuncioXml(a));
+    const r=anuncioDeXml(xml);
+    const codigo=r.codigo&&r.codigo!=='0'?r.codigo:codigoExistente;
+    const corpoResp=xml.replace(/^[\s\S]*?<soap:Body>/,'').slice(0,800);
+    if(!codigo){
+      await ref.set({placa:chave,status:'erro',erro:(r.retorno||corpoResp).slice(0,500),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||''},{merge:true});
+      res.status(502).json({erro:'A Webmotors não aceitou o anúncio: '+(r.retorno||'sem código de anúncio'),detalhe:corpoResp});return;
+    }
+    // fotos: so' na inclusao (ou quando pedido)
+    let fotosOk=0;const errosFoto=[];
+    if(acao==='IncluirCarro'||v.reenviarFotos){
+      for(const u of fotos.slice(0,20)){
+        try{
+          const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+          const cf=tagWM(fx,'CodigoFoto');if(cf&&cf!=='0')fotosOk++;else errosFoto.push(tagWM(fx,'CodigoRetorno')||'?');
+        }catch(e){errosFoto.push(e.message.slice(0,80));}
+      }
+    }
+    await ref.set({placa:chave,codigo,status:'enviado',erro:'',retorno:r.retorno||'',escolhidos:{marcaId:v.marcaId,modeloId:v.modeloId,versaoId:v.versaoId},preco,
+      fotos:fotosOk||ant.fotos||0,errosFoto:errosFoto.slice(0,5),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||''},{merge:true});
+    res.json({ok:true,acao,codigo,retorno:r.retorno||'',fotos:fotosOk,errosFoto:errosFoto.slice(0,5),resposta:corpoResp});
+  }catch(e){console.error('webmotorsPublicar',e);res.status(e.status||500).json({erro:e.message});}
+});
+
+exports.webmotorsDespublicar=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:60},async(req,res)=>{
+  try{
+    if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
+    const dec=await exigirGestorWM(req);
+    const b=req.body||{};
+    const codigo=String(b.codigo||'').replace(/\D/g,'');const placa=placaWM(b.placa);
+    if(!codigo){res.status(400).json({erro:'Código do anúncio não informado'});return;}
+    const xml=await chamarWM('ExcluirCarro',`<pCodigoAnuncio>${codigo}</pCodigoAnuncio><pMotivoExclusao>${xmlEsc(b.motivo||'Vendido')}</pMotivoExclusao>`);
+    const r=anuncioDeXml(xml);
+    if(placa)await db.collection('webmotors_anuncios').doc(placa).set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:dec.email||'',retornoExclusao:r.retorno||''},{merge:true});
+    res.json({ok:true,retorno:r.retorno||''});
+  }catch(e){console.error('webmotorsDespublicar',e);res.status(e.status||500).json({erro:e.message});}
+});
