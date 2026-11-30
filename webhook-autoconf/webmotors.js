@@ -57,7 +57,8 @@ async function soapWM(url,ns,acao,corpoXml){
   const r=await fetch(url,{method:'POST',headers:{'Content-Type':'text/xml; charset=utf-8',SOAPAction:`"${ns}/${acao}"`},body:env});
   return{status:r.status,xml:await r.text()};
 }
-const tagWM=(xml,t)=>{const m=String(xml).match(new RegExp(`<${t}>([\s\S]*?)</${t}>`));return m?m[1]:'';};
+// 30/11/2026: antes era template literal e o \s\S virava 'sS' - a tag so' era lida se o conteudo fosse so' letras s/S
+const tagWM=(xml,t)=>{const m=String(xml).match(new RegExp('<'+t+'>([\\s\\S]*?)</'+t+'>'));return m?m[1].trim():'';};
 async function autenticarWM(){
   const r=await soapWM(WM_LOGIN,'www.webmotors.com.br/wsLoginSistemaRevendedor','autenticar',
     `<cnpj>${WM_CNPJ}</cnpj><email>${xmlEsc(WM_EMAIL)}</email><senha>${xmlEsc(WM_SENHA.value())}</senha>`);
