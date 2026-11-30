@@ -198,7 +198,9 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     const ref=db.collection('webmotors_anuncios').doc(chave);
     const ant=(await ref.get()).data()||{};
     const codigoExistente=String(v.codigoAnuncio||ant.codigo||'');
-    const a={CodigoAnuncio:codigoExistente||undefined,CodigoModalidade:v.modalidade||ant.modalidade||undefined,TipoAnuncio:v.tipoAnuncio||undefined,
+    // 30/11/2026: igual aos anuncios que ja' estao la' - plano "Anuncio Basico" (6351, 2000 vagas), tipo U (usado), flags S/N = N
+    const a={CodigoAnuncio:codigoExistente||undefined,CodigoModalidade:v.modalidade||ant.modalidade||'6351',TipoAnuncio:v.tipoAnuncio||'U',
+      AdaptadoDeficientesFisicos:'N',UnicoDono:'N',Alienado:'N',IpvaPago:'N',NaoAceitaTroca:'N',RevisadoOficinaAgendaDoCarro:'N',RevisoesEmConcessionaria:'N',GarantiaDeFabrica:'N',Licenciado:'N',Leilao:'N',PrecoReal:0,
       CodigoMarca:v.marcaId,CodigoModelo:v.modeloId,CodigoVersao:v.versaoId,AnoDoModelo:anoModelo,AnoFabricacao:anoFab,
       Km:parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0,Placa:chave,
       CodigoCambio:cambio&&cambio.id,DescricaoCambio:cambio&&cambio.nome,NrPortas:parseInt(portasTxt,10)||4,
