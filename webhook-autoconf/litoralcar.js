@@ -600,7 +600,9 @@ exports.sitePuxarFotosAutoconf=onSchedule({region:'southamerica-east1',schedule:
   for(const d of snap.docs){
     const v=d.data();
     if(v.oculto||v.fotosBloqueadas)continue;
-    const semFoto=!(v.fotos||[]).length;
+    // 30/11/2026: carro so' com a arte "Em preparacao" conta como SEM foto - assim que as fotos
+    // reais sobem no Autoconf, elas substituem a arte sozinhas (Aline: Wrangler, Kicks, RAV4)
+    const semFoto=!(v.fotos||[]).length||!!v.fotoEmPreparacao;
     let pagina=v.fotosAutoconfPagina||(ehPaginaAutoconf(v.url)?v.url:null);
     // carro do sistema: acha o anuncio do mesmo carro no Autoconf
     if(!pagina&&v.origemEstoquePrincipal&&(semFoto||v.fotosDoAutoconfEm)){
@@ -613,8 +615,8 @@ exports.sitePuxarFotosAutoconf=onSchedule({region:'southamerica-east1',schedule:
     if(!semFoto&&JSON.stringify(origem)===JSON.stringify(v.fotosAutoconfOrigem||[]))continue;
     const fotos=await copiarFotosAutoconf(bucket,d.id,origem);
     if(fotos.length<Math.min(origem.length,3))continue; // download falhou - tenta na proxima
-    await d.ref.set({fotos,fotosAutoconfOrigem:origem,fotosAutoconfPagina:pagina,fotosDoAutoconfEm:new Date().toISOString()},{merge:true});
-    await apagarFotosAntigas(bucket,d.id,v.fotos||[],fotos);
+    await d.ref.set({fotos,fotosAutoconfOrigem:origem,fotosAutoconfPagina:pagina,fotosDoAutoconfEm:new Date().toISOString(),fotoEmPreparacao:false},{merge:true});
+    await apagarFotosAntigas(bucket,d.id,(v.fotos||[]).filter(u=>u!==FOTO_EM_PREPARACAO),fotos);
     console.log(`sitePuxarFotosAutoconf ${d.id}: ${fotos.length} foto(s) do Autoconf (${semFoto?'estava sem foto':'fotos mudaram la'})`);
   }
 });
