@@ -5748,6 +5748,17 @@ const REL_PAINEL_ITENS=[
   ['estetica','🧽','Estética','#00838f',4],
 ];
 const REL_META_VISITAS=15;
+let _relTempoReal=null;
+function iniciarTempoRealRel(){
+  if(_relTempoReal||G.mk.modoDemo||typeof fbOk!=='function'||!fbOk())return;
+  _relTempoReal=[];
+  const redesenhar=()=>{clearTimeout(G.rel._rtT);G.rel._rtT=setTimeout(()=>{if(G.modulo==='relacionamento'&&G.rel.view==='dashboard'&&!document.querySelector('.ov:not(.hidden)'))renderRelacionamento();},400);};
+  [['clientes_rel','clientes'],['nps_rel','nps'],['indicacoes_rel','indicacoes']].forEach(([col,campo])=>{
+    _relTempoReal.push(db.collection(col).onSnapshot(snap=>{G.rel[campo]=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));redesenhar();},e=>console.warn('tempo real '+col,e)));
+  });
+  // compras/recompras vem dos leads: se o Marketing nao estiver ouvindo, ouve aqui
+  if(!_mkLeadsUnsub){_relTempoReal.push(db.collection('leads').onSnapshot(snap=>{if(_mkLeadsUnsub)return;const ls=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));ls.forEach(normalizarOrigemLead);G.mk.leads=ls;redesenhar();},e=>console.warn('tempo real leads',e)));}
+}
 function renderPainelRel(cnt){
   cnt.style.cssText='flex:1;overflow-y:auto;padding:20px';
   if(!G.mk.leads.length&&typeof fbOk==='function'&&fbOk()&&!G.rel._painelCarregando){
@@ -5756,11 +5767,17 @@ function renderPainelRel(cnt){
     fbListLeads().then(l=>{G.mk.leads=l;}).catch(e=>console.warn('painel rel',e)).finally(()=>{G.rel._painelCarregando=false;if(G.rel.view==='dashboard')renderRelacionamento();});
     return;
   }
+  iniciarTempoRealRel(); // 01/12/2026: painel atualiza sozinho quando alguem cadastra (NPS, visita, indicacao, cliente)
   const hojeIso=hojeISOlocal(0);
-  const sem=limitesSemanaAtual(),[mIni,mFim]=inicioFimMesAtual();
+  const sem=limitesSemanaAtual();let [mIni,mFim]=inicioFimMesAtual();
+  // 01/12/2026 (Aline: "coloco o filtro de data e aparece tudo zerado"): com as datas do topo
+  // preenchidas, a coluna "Mes" vira "Periodo" e conta o intervalo escolhido
+  const temFiltro=!!(G.rel.filtroDataInicio||G.rel.filtroDataFim);
+  if(temFiltro){mIni=G.rel.filtroDataInicio||'2000-01-01';mFim=G.rel.filtroDataFim||'2100-12-31';}
   const stD=statsMilenaIntervalo(hojeIso,hojeIso),stS=statsMilenaIntervalo(sem.ini,sem.fim),stM=statsMilenaIntervalo(mIni,mFim);
   const nVis=stM.cesta.length+stM.vitri.length;
-  const nomeMes=new Date().toLocaleDateString('pt-BR',{month:'long'});
+  const nomeMes=temFiltro?('período '+(G.rel.filtroDataInicio?isoParaBR(G.rel.filtroDataInicio):'início')+' a '+(G.rel.filtroDataFim?isoParaBR(G.rel.filtroDataFim):'hoje')):new Date().toLocaleDateString('pt-BR',{month:'long'});
+  const rotMes=temFiltro?'Período':'Mês';
   const num=(st,k,ini,fim,quadro,tam,cor)=>`<span onclick="milenaDetalhe('${k}','${ini}','${fim}','${quadro}')" title="Clique para ver quem é" style="cursor:pointer;font-size:${tam}px;font-weight:800;line-height:1;color:${cor}">${st[k].length}</span>`;
   const quadro=([k,emo,label,cor,meta])=>{
     const nMes=stM[k].length;
@@ -5776,7 +5793,7 @@ function renderPainelRel(cnt){
       <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;align-items:end;text-align:center">
         <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Dia</div>${num(stD,k,hojeIso,hojeIso,'Hoje',30,cor)}</div>
         <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Semana</div>${num(stS,k,sem.ini,sem.fim,'Semana',30,cor)}</div>
-        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Mês</div>${num(stM,k,mIni,mFim,'Mês',44,cor)}${meta==='vis'?'':`<span style="font-size:22px;font-weight:700;color:var(--tx3)"> / ${alvo}</span>`}</div>
+        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">${rotMes}</div>${num(stM,k,mIni,mFim,rotMes,44,cor)}${meta==='vis'?'':`<span style="font-size:22px;font-weight:700;color:var(--tx3)"> / ${alvo}</span>`}</div>
       </div>
       <div>
         <div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${cor}"></div></div>
