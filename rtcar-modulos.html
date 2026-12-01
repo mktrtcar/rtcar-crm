@@ -974,7 +974,7 @@ function initDemoMarketing(){
   G.mk.leads[7].historico=[{dt:hoje(-7),icone:'blue',acao:'Lead criado',obs:'Via iCarros',by:'Carlos'},{dt:hoje(-5),icone:'red',acao:'❌ Perdido',obs:'Comprou em outra loja.',by:'Carlos'}];
 }
 function mkLead(id,clienteNome,clienteTel,clienteEmail,origem,captador,veiculo,valor,st,obs,dt){
-  const dtISO=new Date().toISOString().split('T')[0];
+  const dtISO=hojeISOlocal();
   return{id,dt,dtISO,st,by:captador,uid:'demo',origem,captador,clienteNome,clienteTel,clienteEmail,veiculo,valor,obs,convertido:st==='vendido',dtVenda:st==='vendido'?dt:'',motivoPerda:st==='perdido'?'Sem interesse':'',historico:[],pendente_at:st==='agendamento'?new Date().toISOString():'',pendente_end:'',atendimento_at:st==='atendimento'?new Date().toISOString():'',atendimento_end:''};
 }
 async function initMarketing(){
@@ -1543,7 +1543,7 @@ function renderKanbanMk(cnt){
             <i class="ti ti-calendar" style="font-size:12px;color:var(--tx3)"></i>
             <input type="date" value="${l.agendamentoData||''}" onclick="event.stopPropagation()" onchange="setAgendamentoDataMk('${l.id}',this.value,event)" style="font-size:11px;padding:3px 5px;border:1px solid var(--bdr);border-radius:6px;font-family:var(--f)">
           </div>
-          ${l.agendamentoData&&!l.agendamentoStatus&&l.agendamentoData<new Date().toISOString().split('T')[0]?'<div style="color:#e8431e;font-weight:700;font-size:11px;margin-top:2px">⚠ Atrasado</div>':''}
+          ${l.agendamentoData&&!l.agendamentoStatus&&l.agendamentoData<hojeISOlocal()?'<div style="color:#e8431e;font-weight:700;font-size:11px;margin-top:2px">⚠ Atrasado</div>':''}
         </div>
         <div style="display:flex;gap:3px;margin:4px 0;flex-wrap:wrap">
           <button class="card-btn card-btn-label" onclick="setAgendamentoStatusMk('${l.id}','compareceu',event)" style="${l.agendamentoStatus==='compareceu'?'background:#e8f5ee;color:#1a6b3c;border-color:#1a6b3c;font-weight:600':''}">✅ Compareceu</button>
@@ -3076,7 +3076,7 @@ function abrirModalLead(id=null,etapa=null){
   // I.A. (pedido da Aline, 08/09/2026).
   document.getElementById('f-valor').value=l?.valor||'';document.getElementById('f-etapa').value=l?.st||etapa||(G.user?.r==='rtcred'?'atendimento':'ia');
   document.getElementById('f-obs').value=l?.obs||'';
-  document.getElementById('f-data-contato').value=l?.dtISO||new Date().toISOString().slice(0,10);
+  document.getElementById('f-data-contato').value=l?.dtISO||hojeISOlocal();
   document.getElementById('f-cliente-cidade').value=l?.clienteCidade||'';document.getElementById('f-cliente-uf').value=l?.clienteUF||'';
   document.getElementById('lead-cliente-sug').style.display='none';
   _veiculoTrocaAtual=l?.veiculoTroca||null;
@@ -4620,7 +4620,7 @@ async function salvarLead(){
     if(!G.mk.editandoId){captador=origem==='Compra'?'Milena':await proximoVendedorRodizio();}
     else{btn.disabled=false;document.getElementById('btn-salvar-lead-txt').textContent='Salvar Alterações';toast('Aline não pode ser vendedor(a) de um lead — escolha outra pessoa em "Vendedor".','red',4000);return;}
   }
-  const dtISO=document.getElementById('f-data-contato').value||new Date().toISOString().split('T')[0];
+  const dtISO=document.getElementById('f-data-contato').value||hojeISOlocal();
   const stEscolhido=document.getElementById('f-etapa').value||'aguardando';
   const agora=new Date().toISOString();
   const leadExistente=G.mk.editandoId?G.mk.leads.find(l=>l.id===G.mk.editandoId):null;
@@ -4772,7 +4772,7 @@ async function vincularClienteRelacionamento(lead){
     if(!G.rel.modoDemo&&(!clientes||!clientes.length))clientes=await fbList('clientes_rel');
     clientes=clientes||[];
     if(clientes.some(c=>(c.clienteTel||'').replace(/\D/g,'')===telDigits))return;
-    const data={clienteNome:lead.clienteNome||'',clienteTel:lead.clienteTel||'',clienteEmail:lead.clienteEmail||'',dtNascimento:'',responsavel:lead.captador||lead.by||'',by:lead.captador||lead.by||'',uid:lead.uid||'',veiculo:lead.veiculo||'',dtCompra:new Date().toISOString().split('T')[0],valor:lead.valor||'',st:'nome',obs:`Convertido automaticamente do lead ${lead.id}`};
+    const data={clienteNome:lead.clienteNome||'',clienteTel:lead.clienteTel||'',clienteEmail:lead.clienteEmail||'',dtNascimento:'',responsavel:lead.captador||lead.by||'',by:lead.captador||lead.by||'',uid:lead.uid||'',veiculo:lead.veiculo||'',dtCompra:hojeISOlocal(),valor:lead.valor||'',st:'nome',obs:`Convertido automaticamente do lead ${lead.id}`};
     const id=await proximoId('REL',clientes,'rel_config/seq','relSeq');
     const cliente={id,historico:[],...data};
     if(!G.rel.modoDemo)await fbCreate('clientes_rel',id,cliente);
@@ -5520,7 +5520,7 @@ async function executarExclusaoLead(){
    ============================================================ */
 function initDemoRelacionamento(){
   G.rel.modoDemo=true;
-  const d=(offset)=>{const dt=new Date();dt.setDate(dt.getDate()+offset);return dt.toISOString().split('T')[0];};
+  const d=(offset)=>hojeISOlocal(offset);
   G.rel.clientes=[
     mkCli('REL-001','Pedro Henrique Santos','(47) 99123-4567','pedro@email.com','1985-03-15','Honda HR-V EX 2023 Cinza','Janderson',d(-3),'nome','Cliente recém cadastrado.'),
     mkCli('REL-002','Ana Lucia Costa','(47) 98765-4321','ana@email.com','1990-07-22','Jeep Compass Limited 2022','Anderson',d(-8),'d7','Ligou. Está ótimo com o veículo.'),
@@ -5772,7 +5772,7 @@ function renderSubStatusRel(c,col){
   // Agendamento do Funil (pedido da Aline, 05/11/2026). Nao move o card:
   // a Milena continua arrastando pra "2 anos retirado" (conta o presente).
   if(col.id==='d2anos_agendado'){
-    const hj=new Date().toISOString().split('T')[0];
+    const hj=hojeISOlocal();
     return `<div style="margin:6px 0 2px">
       <div style="display:flex;align-items:center;gap:5px">
         <i class="ti ti-calendar" style="font-size:12px;color:var(--tx3)"></i>
@@ -5821,7 +5821,7 @@ async function setSimNaoRel(id,campo,valor,e){
   e.stopPropagation();
   const c=G.rel.clientes.find(x=>x.id===id);if(!c)return;
   c[campo]=c[campo]===valor?'':valor;
-  c[campo+'Data']=c[campo]==='sim'?new Date().toISOString().split('T')[0]:'';
+  c[campo+'Data']=c[campo]==='sim'?hojeISOlocal():'';
   if(fbOk())await salvarCamposRel(id,{[campo]:c[campo],[campo+'Data']:c[campo+'Data']});
   renderRelacionamento();
 }
@@ -6098,7 +6098,7 @@ function renderImportarRel(cnt){
 const REL_CAMPOS_FB=['feedbackGeral','feedback1ano','feedback2anos','feedback3anos','feedback4anos'];
 const REL_CAMPOS_IND=['indicacaoGeral','indicacao1ano','indicacao2anos','indicacao3anos','indicacao4anos'];
 const REL_MOMENTO={Geral:'7 dias / outros','1ano':'Visita 1 ano','2anos':'Visita 2 anos','3anos':'3 anos','4anos':'4 anos'};
-function relHojeISO(){return new Date().toISOString().split('T')[0];}
+function relHojeISO(){return hojeISOlocal();}
 function relNorm(s){return String(s||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9 ]/g,' ').replace(/\s+/g,' ').trim();}
 function relClientePorTel(tel){const k=String(tel||'').replace(/\D/g,'').slice(-8);if(k.length<8)return null;const ls=G.rel.clientes.filter(c=>String(c.clienteTel||'').replace(/\D/g,'').slice(-8)===k);return ls.length===1?ls[0]:null;}
 function relClientePorNome(nome){const n=relNorm(nome);if(n.length<4)return null;let ls=G.rel.clientes.filter(c=>relNorm(c.clienteNome)===n);if(!ls.length)ls=G.rel.clientes.filter(c=>{const cn=relNorm(c.clienteNome);return cn.length>=4&&(n.startsWith(cn+' ')||cn.startsWith(n+' '));});return ls.length===1?ls[0]:null;}
@@ -6180,7 +6180,7 @@ async function moverClienteParaCol(c,novaColId){
   if(newCol.baseId){
     campos.st=newCol.baseId;
     campos[newCol.campo]=newCol.valorAtivo?'realizada':'';
-    campos[newCol.campo+'Data']=newCol.valorAtivo?new Date().toISOString().split('T')[0]:'';
+    campos[newCol.campo+'Data']=newCol.valorAtivo?hojeISOlocal():'';
   }
   else{campos.st=newCol.id;}
   // So atualiza o estado local/registra historico/mostra sucesso se o
@@ -6287,7 +6287,7 @@ function renderDashboardRel(cnt){
   // periodo (visitas, vitrificacoes, NPS, indicacoes) - sem datas = mes atual.
   const clis=relClisFiltrados({semData:true});
   const total=clis.length;
-  const hjISO=new Date().toISOString().split('T')[0];
+  const hjISO=hojeISOlocal();
   const comFiltroData=!!(G.rel.filtroDataInicio||G.rel.filtroDataFim);
   const perIni=G.rel.filtroDataInicio||(comFiltroData?'0000-01-01':hjISO.slice(0,8)+'01');
   const perFim=G.rel.filtroDataFim||(comFiltroData?'9999-12-31':hjISO.slice(0,8)+'31');
@@ -6393,7 +6393,7 @@ function renderDashboardRel(cnt){
   const npsMes=G.rel.nps.filter(n=>dentroDoMes(n.dt)).length;
 
   // Contagem diária/mensal das colunas NPS e Indicações (Aline)
-  function dentroDoDia(dataISO){if(!dataISO)return false;return dataISO===new Date().toISOString().split('T')[0];}
+  function dentroDoDia(dataISO){if(!dataISO)return false;return dataISO===hojeISOlocal();}
   const npsHoje=G.rel.nps.filter(n=>dentroDoDia(n.dt)).length;
   const npsMesRegistrado=G.rel.nps.filter(n=>dentroDoMes(n.dt)).length;
   const indHoje=G.rel.indicacoes.filter(n=>dentroDoDia(n.dt)).length;
@@ -6481,7 +6481,7 @@ function abrirModalCliente(id=null,etapa=null){
   document.getElementById('rc-email').value=c?.clienteEmail||'';document.getElementById('rc-nasc').value=c?.dtNascimento||'';
   document.getElementById('rc-resp').value=c?.responsavel||c?.by||G.user?.n||'';document.getElementById('rc-veiculo').value=c?.veiculo||'';
   document.getElementById('rc-vendedor').value=c?.vendedor||'';
-  document.getElementById('rc-dtcompra').value=c?.dtCompra||new Date().toISOString().split('T')[0];
+  document.getElementById('rc-dtcompra').value=c?.dtCompra||hojeISOlocal();
   document.getElementById('rc-valor').value=c?.valor||'';const opNome=document.querySelector('#rc-etapa option[value="nome"]');if(opNome)opNome.remove();document.getElementById('rc-etapa').value=(c?.st&&c.st!=='nome'?c.st:'')||etapa||'d7';
   document.getElementById('rc-obs').value=c?.obs||'';
   document.getElementById('ov-cliente').classList.remove('hidden');setTimeout(()=>document.getElementById('rc-nome').focus(),50);
@@ -6609,7 +6609,7 @@ async function salvarNps(){
   { const ant=G.rel.editandoNpsId?G.rel.nps.find(x=>x.id===G.rel.editandoNpsId):null; let rid=relPickerValor('rc-nps-cli',ant?.relId); if(!rid){const c=relClientePorTel(data.tel)||relClientePorNome(nome);if(c)rid=c.id;} data.relId=rid||''; }
   try{
     if(G.rel.editandoNpsId){Object.assign(G.rel.nps.find(x=>x.id===G.rel.editandoNpsId),data);if(!G.rel.modoDemo)await fbUpdate('nps_rel',G.rel.editandoNpsId,data);toast('Registro atualizado!');}
-    else{const id=await proximoId('NPS',G.rel.nps,'rel_config/seq','npsSeq');const n={id,dt:new Date().toISOString().split('T')[0],by:G.user?.n||'',...data};G.rel.nps.push(n);if(!G.rel.modoDemo)await fbCreate('nps_rel',id,n);toast(`${nome} adicionado ao NPS!`);}
+    else{const id=await proximoId('NPS',G.rel.nps,'rel_config/seq','npsSeq');const n={id,dt:hojeISOlocal(),by:G.user?.n||'',...data};G.rel.nps.push(n);if(!G.rel.modoDemo)await fbCreate('nps_rel',id,n);toast(`${nome} adicionado ao NPS!`);}
     if(data.relId)await relMarcarRecebido(G.rel.clientes.find(x=>x.id===data.relId),'nps');
     fecharModal('ov-nps');renderRelacionamento();
   }catch(e){console.error(e);toast('Erro ao salvar','red');}
@@ -6642,7 +6642,7 @@ async function salvarIndicacao(){
   { const ant=G.rel.editandoIndId?G.rel.indicacoes.find(x=>x.id===G.rel.editandoIndId):null; let rid=relPickerValor('ri-por-cli',ant?.relId); if(!rid){const c=relClientePorNome(data.indicadoPor);if(c)rid=c.id;} data.relId=rid||''; }
   try{
     if(G.rel.editandoIndId){Object.assign(G.rel.indicacoes.find(x=>x.id===G.rel.editandoIndId),data);if(!G.rel.modoDemo)await fbUpdate('indicacoes_rel',G.rel.editandoIndId,data);toast('Indicação atualizada!');}
-    else{const id=await proximoId('IND',G.rel.indicacoes,'rel_config/seq','indSeq');const n={id,tag:'',dt:new Date().toISOString().split('T')[0],by:G.user?.n||'',...data};G.rel.indicacoes.push(n);if(!G.rel.modoDemo)await fbCreate('indicacoes_rel',id,n);toast(`${nomeIndicado} adicionado!`);}
+    else{const id=await proximoId('IND',G.rel.indicacoes,'rel_config/seq','indSeq');const n={id,tag:'',dt:hojeISOlocal(),by:G.user?.n||'',...data};G.rel.indicacoes.push(n);if(!G.rel.modoDemo)await fbCreate('indicacoes_rel',id,n);toast(`${nomeIndicado} adicionado!`);}
     if(data.relId)await relMarcarRecebido(G.rel.clientes.find(x=>x.id===data.relId),'ind');
     fecharModal('ov-ind');renderRelacionamento();
   }catch(e){console.error(e);toast('Erro ao salvar','red');}
