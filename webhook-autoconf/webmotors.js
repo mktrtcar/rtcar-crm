@@ -222,6 +222,14 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     }
     // fotos: so' na inclusao (ou quando pedido)
     let fotosOk=0;const errosFoto=[];
+    // 01/12/2026 (RAV4 com fotos trocadas): reenviar = apaga as fotos que estao la' antes, senao soma
+    if(acao==='AlterarCarro'&&v.reenviarFotos){
+      try{
+        const fx=await chamarWM('ObterFotosCarro',`<pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+        const ids=[...new Set([...String(fx).matchAll(/<CodigoFoto>(\d+)<\/CodigoFoto>/g)].map(m=>m[1]).filter(x=>x!=='0'))];
+        for(const idf of ids){try{await chamarWM('ExcluirFoto',`<pCodigoFoto>${idf}</pCodigoFoto><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);}catch(e){console.warn('excluir foto wm',idf,e.message);}}
+      }catch(e){console.warn('obter fotos wm',e.message);}
+    }
     if(acao==='IncluirCarro'||v.reenviarFotos){
       for(const u of fotos.slice(0,20)){
         try{
