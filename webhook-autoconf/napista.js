@@ -223,10 +223,17 @@ exports.napistaPublicar=onRequest({...OPC,timeoutSeconds:120},async(req,res)=>{
       if(!offerId)throw erro('A Na Pista não devolveu o id do anúncio',502);
       // Fotos: troca todas pelas do site (na ordem)
       if(ja.offerId){try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(e){console.warn('apagar fotos',e.message);}}
-      await chamar('POST',`/seller/${sellerId}/offer/${offerId}/photos/url`,{list:fotos.map((url,i)=>({url,order:i+1}))});
-      await ref.set({chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',offerId,titulo:oferta.title||'',preco,status:'publicado',erro:'',
+      // 30/11/2026: a Na Pista recusou 14 fotos ("maximum number of photos ... reached", 412) e o
+      // manual nao diz o limite - tenta com menos ate aceitar (e guarda quantas foram)
+      let fotosEnviadas=0,ultimoErro=null;
+      for(const n of [...new Set([fotos.length,12,10,8,6].filter(x=>x<=fotos.length&&x>0))]){
+        try{await chamar('POST',`/seller/${sellerId}/offer/${offerId}/photos/url`,{list:fotos.slice(0,n).map((url,i)=>({url,order:i+1}))});fotosEnviadas=n;break;}
+        catch(e){ultimoErro=e;if(!/maximum number of photos/i.test(e.message))throw e;try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(_){}}
+      }
+      if(!fotosEnviadas&&ultimoErro)throw ultimoErro;
+      await ref.set({chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',offerId,titulo:oferta.title||'',preco,status:'publicado',erro:'',fotos:fotosEnviadas,
         ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',escolhidos:{versionId:String(v.versionId)}},{merge:true});
-      res.json({ok:true,offerId,status:'publicado'});
+      res.json({ok:true,offerId,status:'publicado',fotos:fotosEnviadas});
     }catch(e){
       await ref.set({chave,placa:v.placa||'',offerId,status:'erro',erro:String(e.message).slice(0,1000),ultimoEnvio:new Date().toISOString()},{merge:true});
       throw e;
