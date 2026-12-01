@@ -28,7 +28,7 @@
 require('dotenv').config();
 const fs = require('fs');
 const path = require('path');
-const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage } = require('@whiskeysockets/baileys');
+const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const P = require('pino')({ level: 'silent' });
 const qrcode = require('qrcode');
 const { fbList: fbListRaw, fbGet, fbUpdate: fbUpdateRaw, criarComSequencia } = require('./firestore');
@@ -1534,7 +1534,12 @@ async function start() {
     }
   }
   const { state, saveCreds } = await useMultiFileAuthState('./auth');
-  sock = makeWASocket({ auth: state, logger: P, printQRInTerminal: false });
+  // 01/12/2026: o WhatsApp passou a recusar a versao antiga (erro 405 em loop desde 30/11 21:20).
+  // Usa sempre a versao mais nova publicada pelo Baileys; se nao conseguir buscar, usa a de 01/12/2026.
+  let waVersion=global.__waVersion||[2,3000,1056491763];
+  if(!global.__waVersion)try{const v=await Promise.race([fetchLatestBaileysVersion(),new Promise((_,r)=>setTimeout(()=>r(new Error('timeout')),8000))]);if(v&&Array.isArray(v.version)){waVersion=v.version;global.__waVersion=waVersion;}}catch(e){console.warn('Versao do WhatsApp: usando a fixa',e.message);}
+  console.log('Versao do WhatsApp Web:',waVersion.join('.'));
+  sock = makeWASocket({ auth: state, logger: P, printQRInTerminal: false, version: waVersion });
   sock.ev.on('creds.update', saveCreds);
 
   // Código de pareamento é mais robusto que QR (não expira em segundos) —
