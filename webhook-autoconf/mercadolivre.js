@@ -126,8 +126,12 @@ async function criarLeadML(r,lead,veiculo,opts={}){
   // com CREDITO APROVADO vai direto pro vendedor (rodizio); o resto passa pela
   // Eva (coluna I.A.), como os outros portais. Desligado = regra de 05/10/2026
   // (todo lead do ML direto pro rodizio).
-  const paraEva=!!opts.paraEva;
-  let novoId='';
+  // 02/12/2026 (Aline, caso LEAD-1637): sem telefone a Eva nao tem como falar - vai direto
+  // pro vendedor do rodizio, com aviso para pegar o telefone no painel do ML (aba Financiamento).
+  const semTel=!telNorm;
+  const paraEva=!!opts.paraEva&&!semTel;
+  const obsFinal=semTel?'📵 SEM TELEFONE — pegue o telefone no painel do Mercado Livre (Interessados › aba Financiamento). '+obs:obs;
+  let novoId='',captadorEscolhido='';
   await db.runTransaction(async tx=>{
     const refSeq=db.collection('leads_config').doc('mk');
     const refRodizio=db.collection('leads_config').doc('rodizio');
@@ -141,17 +145,25 @@ async function criarLeadML(r,lead,veiculo,opts={}){
       const idx=dr.idx||0;captador=lista[idx%lista.length];
       tx.set(refRodizio,{idx:idx+1},{merge:true});
     }
+    captadorEscolhido=captador;
     tx.set(refSeq,{leadSeq:seq},{merge:true});
     tx.set(db.collection('leads').doc(novoId),{
       id:novoId,dt:hojeBR(),dtISO:isoSP(),_criadoEm:new Date().toISOString(),
       st:paraEva?'ia':'atendimento',by:'',captador,uid:'',origem:'Mercado Livre',
       clienteNome:r.name||'',clienteTel:telBR(r.phone),clienteTelNorm:telNorm,clienteEmail:r.email||'',
-      veiculo,valor:'',obs,convertido:false,dtVenda:'',motivoPerda:'',
-      historico:[{dt:agoraBR(),icone:'blue',acao:'Lead criado',obs:paraEva?`Via API do Mercado Livre (cliente ${tipo}) — sem crédito aprovado, vai pra Eva`:`Via API do Mercado Livre (cliente ${tipo}) — direto pro rodízio — vendedor: ${captador}`,by:'Mercado Livre'}],
-      pendente_at:'',pendente_end:'',atendimento_at:paraEva?'':new Date().toISOString(),atendimento_end:'',notificacaoVendedorEm:opts.semAvisoPadrao?new Date().toISOString():'',
+      veiculo,valor:'',obs:obsFinal,convertido:false,dtVenda:'',motivoPerda:'',
+      historico:[{dt:agoraBR(),icone:'blue',acao:'Lead criado',obs:paraEva?`Via API do Mercado Livre (cliente ${tipo}) — sem crédito aprovado, vai pra Eva`:(semTel?`Via API do Mercado Livre (cliente ${tipo}) — o ML NÃO mandou o telefone: direto pro vendedor ${captador}, que pega o telefone no painel do Mercado Livre`:`Via API do Mercado Livre (cliente ${tipo}) — direto pro rodízio — vendedor: ${captador}`),by:'Mercado Livre'}],
+      pendente_at:'',pendente_end:'',atendimento_at:paraEva?'':new Date().toISOString(),atendimento_end:'',notificacaoVendedorEm:(opts.semAvisoPadrao||semTel)?new Date().toISOString():'',
       mlLeadId:lead.id,mlItemId:lead.item_id||'',mlCompradorId:String(r.id||''),
+      ...(semTel?{semTelefoneML:true}:{}),
     });
   });
+  // Sem telefone: aviso proprio pro vendedor (o padrao sairia com telefone vazio) + copia pra Aline
+  if(semTel&&captadorEscolhido){
+    const texto=`📵 *LEAD DO MERCADO LIVRE SEM TELEFONE*\n${novoId} – ${r.name||'(sem nome)'}\nCarro: ${veiculo||'-'} (cliente ${tipo})\n\nO Mercado Livre não mandou o telefone. *Pegue no painel do Mercado Livre* (Interessados › aba Financiamento) ou chame a Aline que ela procura.\nDepois coloque o telefone no lead.`;
+    await db.collection('mensagens_avulsas').add({destino:captadorEscolhido,texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'mlSemTelefone',leadId:novoId});
+    await db.collection('mensagens_avulsas').add({destino:'Aline',texto:`(cópia) Enviado pro ${captadorEscolhido}:\n\n`+texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'mlSemTelefone',leadId:novoId});
+  }
   return novoId;
 }
 
