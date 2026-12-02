@@ -943,8 +943,9 @@ async function mlAtualizarFotosNossos(soPlaca){
     const fotos=((docs[0]&&docs[0].fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean).slice(0,25);
     if(!fotos.length){out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'site sem fotos'});continue;}
     if(JSON.stringify(fotos)===JSON.stringify(m.fotosEnviadas||[])){out.push({placa:d.id,itemId:m.itemId,ok:true,igual:true,fotos:fotos.length});continue;}
-    let it;try{it=await apiML('/items/'+m.itemId+'?attributes=id,status,seller_id',c.accessToken);}catch(e){out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'item: '+e.message});continue;}
-    if(String(it.seller_id)!==String(c.userId)||!['active','paused'].includes(it.status)){out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'anúncio '+(it.status||'?')});continue;}
+    let it;try{it=await apiML('/items/'+m.itemId+'?attributes=id,status,sub_status,seller_id',c.accessToken);}catch(e){out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'item: '+e.message});continue;}
+    // 02/12/2026: 'under_review' (waiting_for_patch) tambem - o ML espera a gente corrigir (ex.: so' a arte 'Em preparacao' como foto); antes a rotina esperava o ML e ficava travado
+    if(String(it.seller_id)!==String(c.userId)||!['active','paused','under_review'].includes(it.status)){out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'anúncio '+(it.status||'?')});continue;}
     const r=await fetch(API+'/items/'+m.itemId,{method:'PUT',headers:{Authorization:'Bearer '+c.accessToken,'Content-Type':'application/json'},body:JSON.stringify({pictures:fotos.map(source=>({source}))})});
     const j=await r.json().catch(()=>({}));
     if(!r.ok){console.error('ml fotos',m.itemId,r.status,JSON.stringify(j).slice(0,300));out.push({placa:d.id,itemId:m.itemId,ok:false,erro:'ML recusou ('+r.status+'): '+(j.message||'')});continue;}
