@@ -3230,10 +3230,22 @@ function precisaPedidoAvaliacao(lead,slot){
   const v=veiculoAvaliacaoDoSlot(lead,slot);
   if(!v||!(v.marca||v.modelo||v.placa))return false;
   const sfx=slot===2?'2':'';
-  if(!lead['avaliacaoId'+sfx])return true;
-  // Ja tem pedido: so' faz outro se trocou de placa (as duas preenchidas e diferentes).
+  if(!lead['avaliacaoId'+sfx])return 'novo';
+  // Ja tem pedido (regra combinada com a Marcela, 03/12): placa nova e diferente
+  // = pedido novo; placa que chegou depois (pedido feito sem placa) = so' atualiza
+  // o mesmo pedido; sem placa ou mesma placa = nada.
   const pAnt=_placaNorm(lead['avaliacaoPlaca'+sfx]),pNova=_placaNorm(v.placa);
-  return !!(pAnt&&pNova&&pAnt!==pNova);
+  if(pAnt&&pNova&&pAnt!==pNova)return 'novo';
+  if(!pAnt&&pNova)return 'placa';
+  return false;
+}
+function tipoLeadAvaliacao(lead){return lead.origem==='Compra'?'compra':(ehConsignado(lead)?'consignado':'troca');}
+// CRM aberto fora do sistema principal: nao da pra criar o pedido daqui.
+function avisoForaDoSistema(lead,slot){
+  if(!lead||window.RTCARCRM_EMBED||temPedidoAvaliacaoMarcela()||['vendido','perdido'].includes(lead.st))return;
+  const v=veiculoAvaliacaoDoSlot(lead,slot);if(!v||!(v.marca||v.modelo||v.placa))return;
+  if(lead[slot===2?'avaliacaoId2':'avaliacaoId'])return;
+  toast('Veículo salvo. Para criar o pedido de avaliação, abra o CRM pelo sistema principal.','gold',6000);
 }
 function perguntarCarroNaLoja(v){
   const escH=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;');
@@ -3252,17 +3264,20 @@ const _pedidoAvEmCurso=new Set();
 async function criarPedidoAvaliacao(id,slot){
   const chave=id+'|'+slot;if(_pedidoAvEmCurso.has(chave))return null;
   const lead=G.mk.leads.find(l=>l.id===id);
-  if(!precisaPedidoAvaliacao(lead,slot))return lead?(slot===2?lead.avaliacaoId2:lead.avaliacaoId)||null:null;
+  avisoForaDoSistema(lead,slot);
+  const modo=precisaPedidoAvaliacao(lead,slot);
+  if(!modo)return lead?(slot===2?lead.avaliacaoId2:lead.avaliacaoId)||null:null;
   _pedidoAvEmCurso.add(chave);
   try{
     const sfx=slot===2?'2':'',rot=slot===2?' (2º veículo)':'';
     const v=veiculoAvaliacaoDoSlot(lead,slot);
     const pend=lead['avaliacaoPendente'+sfx];
-    // Pendente de uma tentativa que falhou: usa a resposta que o vendedor ja deu.
-    const carroNaLoja=pend&&typeof pend.carroNaLoja==='boolean'?pend.carroNaLoja:await perguntarCarroNaLoja(v);
+    // Pendente de uma tentativa que falhou, ou so' chegou a placa: usa a resposta que o vendedor ja deu.
+    const jaRespondeu=pend&&typeof pend.carroNaLoja==='boolean'?pend.carroNaLoja:(modo==='placa'&&typeof lead['carroNaLoja'+sfx]==='boolean'?lead['carroNaLoja'+sfx]:null);
+    const carroNaLoja=jaRespondeu!==null?jaRespondeu:await perguntarCarroNaLoja(v);
     const descV=[v.marca,v.modelo,v.placa].filter(Boolean).join(' ');
     let r;
-    try{r=await window.solicitarAvaliacaoTrocaDoCRM({leadId:id,carroNaLoja,cliente:lead.clienteNome||'',telefone:lead.clienteTel||'',veiculo:{marca:v.marca||'',modelo:v.modelo||'',ano:v.ano||'',cor:v.cor||'',placa:String(v.placa||'').toUpperCase()},slot});}
+    try{r=await window.solicitarAvaliacaoTrocaDoCRM({leadId:id,carroNaLoja,qual:slot,tipoLead:tipoLeadAvaliacao(lead),cliente:lead.clienteNome||'',telefone:lead.clienteTel||'',veiculo:{marca:v.marca||'',modelo:v.modelo||'',ano:v.ano||'',cor:v.cor||'',placa:String(v.placa||'').toUpperCase()}});}
     catch(e){r={ok:false,erro:String((e&&e.message)||e)};}
     if(!r||!r.ok||!r.avId){
       const p={carroNaLoja,em:new Date().toISOString(),erro:String((r&&r.erro)||'sem resposta do sistema')};
@@ -3275,8 +3290,9 @@ async function criarPedidoAvaliacao(id,slot){
     const campoSol=slot===2?'avaliacao2SolicitadaEm':'avaliacaoSolicitadaEm';
     if(!lead[campoSol])campos[campoSol]=new Date().toISOString();
     Object.assign(lead,campos);await salvarCamposMk(id,campos);
-    if(!r.jaExistia)await regHistMk(lead,'📋 Avaliação solicitada'+rot+' — '+(carroNaLoja?'carro na loja':'carro não está na loja')+' ('+r.avId+')',descV,G.user?.n||'','purple');
-    toast('Pedido de avaliação '+r.avId+(r.jaExistia?' (já existia)':' criado'));
+    if(modo==='placa')await regHistMk(lead,'🔄 Placa incluída no pedido de avaliação'+rot+' ('+r.avId+')',descV,G.user?.n||'','purple');
+    else if(!r.jaExistia)await regHistMk(lead,'📋 Avaliação solicitada'+rot+' — '+(carroNaLoja?'carro na loja':'carro não está na loja')+' ('+r.avId+')',descV,G.user?.n||'','purple');
+    toast(modo==='placa'?'Placa atualizada no pedido '+r.avId:'Pedido de avaliação '+r.avId+(r.jaExistia?' (já existia)':' criado'));
     if(G.mk.detailId===id)abrirDetailLead(id);
     renderMarketing();
     return r.avId;
@@ -4735,7 +4751,7 @@ veiculoPlaca:document.getElementById('f-veiculo-placa').value.trim(),veiculoTroc
     fecharModal('ov-lead');renderMarketing();
     // Regra de 03/12: lead salvo com veiculo de troca/compra -> pergunta "carro na loja?" e cria o pedido.
     const alvoAv=G.mk.editandoId?G.mk.leads.find(l=>l.id===G.mk.editandoId):(G.mk.leads[G.mk.leads.length-1]||null);
-    if(alvoAv&&precisaPedidoAvaliacao(alvoAv,1))await criarPedidoAvaliacao(alvoAv.id,1);
+    if(alvoAv)await criarPedidoAvaliacao(alvoAv.id,1);
     if(alvoNeg&&!alvoNeg.tipoNegDefinido)abrirTipoNegNegociacao(alvoNeg.id);
   }catch(e){console.error(e);toast('Erro ao salvar','red');}
   finally{btn.disabled=false;document.getElementById('btn-salvar-lead-txt').textContent=G.mk.editandoId?'Salvar Alterações':'Salvar Lead';}
