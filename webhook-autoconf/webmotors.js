@@ -263,8 +263,12 @@ exports.webmotorsDespublicar=onRequest({region:'southamerica-east1',cors:true,se
     const b=req.body||{};
     const codigo=String(b.codigo||'').replace(/\D/g,'');const placa=placaWM(b.placa);
     if(!codigo){res.status(400).json({erro:'Código do anúncio não informado'});return;}
-    const xml=await chamarWM('ExcluirCarro',`<pCodigoAnuncio>${codigo}</pCodigoAnuncio><pMotivoExclusao>${xmlEsc(b.motivo||'Vendido')}</pMotivoExclusao>`);
+    // 03/12/2026: o motivo tem que ser CODIGO numerico ("1" = aceito, retorno 500). Texto ("Vendido")
+    // volta "43|58" e o anuncio CONTINUA no ar - por isso nunca mandar texto.
+    const motivo=/^\d+$/.test(String(b.motivo||''))?String(b.motivo):'1';
+    const xml=await chamarWM('ExcluirCarro',`<pCodigoAnuncio>${codigo}</pCodigoAnuncio><pMotivoExclusao>${motivo}</pMotivoExclusao>`);
     const r=anuncioDeXml(xml);
+    if(r.retorno&&r.retorno!=='500'){res.status(502).json({erro:'A Webmotors não tirou o anúncio (retorno '+r.retorno+')',retorno:r.retorno});return;}
     if(placa)await db.collection('webmotors_anuncios').doc(placa).set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:dec.email||'',retornoExclusao:r.retorno||''},{merge:true});
     res.json({ok:true,retorno:r.retorno||''});
   }catch(e){console.error('webmotorsDespublicar',e);res.status(e.status||500).json({erro:e.message});}
