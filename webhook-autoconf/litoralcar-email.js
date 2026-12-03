@@ -250,6 +250,24 @@ function parseLeadMobiautoEmail(corpoBruto){
   const valor=g(/Pre[cç]o\s*:\s*R\$\s*([\d.,]+)/i);
   return{nome,email,telefone,mensagem,veiculo,valor,leadId:''};
 }
+/* 03/12/2026: e-mail de proposta da Webmotors (alertaproposta@webmotors.com.br),
+   depois que o e-mail de leads da loja virou leads.rtcar@gmail.com (protocolo
+   2236702). Formato: "Nome: / E-mail: / Telefone: / Veiculo: / Cor: / Ano: /
+   Placa: / Preco: R$ / Esta e a mensagem que voce recebeu: "..."". */
+function parseLeadWebmotorsEmail(corpoBruto){
+  const t=textoPlano(corpoBruto).replace(/\s+/g,' ');
+  const g=re=>{const m=t.match(re);return m?m[1].trim():'';};
+  const nome=g(/Nome\s*:\s*(.+?)\s*E-?mail\s*:/i);
+  const email=g(/E-?mail\s*:\s*(\S+@\S+?)\s*Telefone\s*:/i);
+  const telefone=g(/Telefone\s*:\s*(\+?[\d()\-\s]*\d)/i).replace(/\D/g,'');
+  const veic=g(/Ve[ií]culo\s*:\s*(.+?)\s*Cor\s*:/i);
+  const ano=g(/Ano\s*:\s*(\d{4})/i);
+  const placa=g(/Placa\s*:\s*([A-Z0-9-]{7,8})/i).toUpperCase();
+  const valor=g(/Pre[cç]o\s*:\s*R\$\s*([\d.,]+)/i);
+  const mensagem=g(/mensagem que voc[eê] recebeu\s*:\s*["“”]?\s*(.+?)\s*["“”]?\s*Responda pelo CRM/i);
+  const veiculo=[veic,ano].filter(Boolean).join(' ')+(placa&&!/0000$/.test(placa)?' · '+placa:'');
+  return{nome,email,telefone,mensagem,veiculo,valor,leadId:''};
+}
 /* 26/11/2026 (Aline): cliente da Mobiauto que SIMULOU FINANCIAMENTO nao passa
    pela Eva - vai direto pro vendedor do rodizio (mesma lista/indice do
    Mercado Livre, leads_config/rodizio) e o vendedor recebe o alerta "LIGUE
@@ -327,6 +345,14 @@ async function processarEmailSalvo(ref,dados){
     const r=await criarLeadOLXEmail(o,ref.id);
     await ref.update({processadoEm:new Date().toISOString(),resultado:'OLX: '+r});
     console.log('OLX (e-mail): '+ref.id+' -> '+r);
+    return;
+  }
+  if(/webmotors\.com\.br/i.test(dados.de||'')&&/Telefone\s*:/i.test(textoPlano(dados.corpoHtml||dados.corpo||''))){
+    const o=parseLeadWebmotorsEmail(dados.corpoHtml||dados.corpo||dados.snippet);
+    if(!o.nome&&!o.telefone){await ref.update({processadoEm:new Date().toISOString(),resultado:'WebMotors: sem nome/telefone no e-mail'});return;}
+    const r=await criarLeadOLXEmail(o,ref.id,'WebMotors');
+    await ref.update({processadoEm:new Date().toISOString(),resultado:'WebMotors: '+r});
+    console.log('WebMotors (e-mail): '+ref.id+' -> '+r);
     return;
   }
   if(/mobiauto\.com\.br/i.test(dados.de||'')&&/Telefone\s*:/i.test(textoPlano(dados.corpoHtml||dados.corpo||''))){
