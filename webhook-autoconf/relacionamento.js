@@ -82,7 +82,9 @@ async function vendasDoMes(mes,termos,usuarios){
   // mesma venda nas duas fontes (Sances e app rodaram juntos um tempo): fica uma so'
   const vistos=new Set();return lista.filter(x=>{const k=x.placa?('P'+x.placa):(tel8(x.tel)?'T'+tel8(x.tel)+x.dtCompra:'R'+x.ref);if(vistos.has(k))return false;vistos.add(k);return true;});
 }
-async function executarMensal(base,{simular=false}={}){
+// soCriar (03/12/2026, recuperacao de meses antigos): so' cria quem falta - nao mexe
+// em card que ja existe (senao puxaria de volta quem ja esta em Aniversario/3 anos etc.)
+async function executarMensal(base,{simular=false,soCriar=false}={}){
   const termosDoc=await db.collection('rtcar').doc('termos').get();const termos=termosDoc.exists?(termosDoc.data().T||[]):[];
   const dados=await db.collection('rtcar').doc('dados').get();const usuarios=dados.exists?(dados.data().U||[]):[];
   const clientes=(await db.collection('clientes_rel').get()).docs.map(d=>({_id:d.id,...d.data()}));
@@ -93,6 +95,7 @@ async function executarMensal(base,{simular=false}={}){
       const k=tel8(v.tel);
       const doMesmoCarro=clientes.find(c=>(v.placa&&placaNorm(c.placa||c.veiculo).includes(v.placa))||(c.historicoRef&&c.historicoRef===v.ref)||(c.termoId&&c.termoId===v.ref));
       if(doMesmoCarro){
+        if(soCriar)continue;
         if(doMesmoCarro.st===coluna||(coluna==='d1ano'&&['d1ano','avaliacao1ano'].includes(doMesmoCarro.st))||(coluna==='d2anos'&&['d2anos','avaliacao2anos','d2anos_agendado'].includes(doMesmoCarro.st)))continue;
         rel.movidos.push(`${doMesmoCarro._id} ${doMesmoCarro.clienteNome||v.nome} → ${anos} ano(s)`);
         if(!simular){const ref=db.collection('clientes_rel').doc(doMesmoCarro._id);const h=[...(doMesmoCarro.historico||[]),{dt:agoraBR(),acao:`📅 Completou ${anos} ano(s) da compra — movido para "${anos===1?'1 ano':'2 anos'}"`,obs:'',by:'Sistema',icone:'📅'}];await ref.update({st:coluna,historico:h});}
@@ -130,6 +133,23 @@ exports.relacionamentoMensalSimular=onRequest({region:'southamerica-east1',cors:
     const tok=(req.headers.authorization||'').replace('Bearer ','');const dec=await admin.auth().verifyIdToken(tok);
     if(!EMAILS_GESTOR.includes(String(dec.email||'').toLowerCase())){res.status(403).json({erro:'sem permissão'});return;}
     const mes=String(req.query.mes||'');const base=/^\d{4}-\d{2}$/.test(mes)?new Date(mes+'-01T12:00:00Z'):new Date();
-    res.json(await executarMensal(base,{simular:true}));
+    res.json(await executarMensal(base,{simular:true,soCriar:req.query.soCriar==='1'}));
   }catch(e){res.status(401).json({erro:String(e.message||e)});}
+});
+/* Recuperacao (03/12/2026, caso Wylgner): os meses de antes da automacao (que comecou
+   em 01/11/2026) nunca rodaram, entao quem completou 1 ou 2 anos ate' out/2026 ficou de
+   fora se nao estava na lista manual. ?mes=YYYY-MM roda aquele mes DE VERDADE, mas so'
+   criando quem falta. Uma vez por mes (rel_config/recuperacao_YYYY-MM). So' gestao. */
+exports.relacionamentoRecuperarMes=onRequest({region:'southamerica-east1',cors:true,timeoutSeconds:300},async(req,res)=>{
+  try{
+    const tok=(req.headers.authorization||'').replace('Bearer ','');const dec=await admin.auth().verifyIdToken(tok);
+    if(!EMAILS_GESTOR.includes(String(dec.email||'').toLowerCase())){res.status(403).json({erro:'sem permissão'});return;}
+    const mes=String(req.query.mes||'');
+    if(!/^\d{4}-\d{2}$/.test(mes)||mes>='2026-11'){res.status(400).json({erro:'mes invalido (use YYYY-MM antes de 2026-11)'});return;}
+    const reg=db.collection('rel_config').doc('recuperacao_'+mes);
+    if((await reg.get()).exists){res.status(409).json({erro:'esse mes ja foi recuperado'});return;}
+    const r=await executarMensal(new Date(mes+'-01T12:00:00Z'),{soCriar:true});
+    await reg.set({em:new Date().toISOString(),por:dec.email||'',criados:r.criados,duplicados:r.duplicados,semTelefone:r.semTelefone});
+    res.json(r);
+  }catch(e){res.status(500).json({erro:String(e.message||e)});}
 });
