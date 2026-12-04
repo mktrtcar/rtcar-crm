@@ -5721,13 +5721,20 @@ function ordemDiaMes(dtISO){
 function colAtualRel(c){
   return COLS_REL.find(col=>col.baseId?(col.baseId===c.st&&(c[col.campo]==='realizada')===col.valorAtivo):col.id===c.st)||COLS_REL[0];
 }
+/* Tags do Relacionamento (04/12/2026, pedido da Aline p/ a Milena): campo tags[] no
+   cliente. PRIORIDADE = cliente de SC (DDD 47/48/49) -> sobe pro topo da coluna;
+   SEM CONTATO = sem telefone no cadastro. Buscar "prioridade" ou "sem contato" filtra. */
+const REL_TAGS={'PRIORIDADE':{txt:'🔥 PRIORIDADE SC',bg:'#e8f5e9',cor:'#1b5e20'},'SEM CONTATO':{txt:'📵 SEM CONTATO',bg:'#eeeeee',cor:'#616161'}};
+function relTemTag(c,t){return (Array.isArray(c&&c.tags)&&c.tags.includes(t))?1:0;}
+function relTagsTexto(c){return (Array.isArray(c&&c.tags)?c.tags:[]).map(t=>t+' '+((REL_TAGS[t]||{}).txt||'')).join(' ').toLowerCase();}
+function relTagsHtml(c){const ts=Array.isArray(c&&c.tags)?c.tags:[];if(!ts.length)return'';return'<div style="display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 4px">'+ts.map(t=>{const d=REL_TAGS[t]||{txt:t,bg:'var(--bg3)',cor:'var(--tx2)'};return'<span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:10px;background:'+d.bg+';color:'+d.cor+'">'+String(d.txt).replace(/</g,'&lt;')+'</span>';}).join('')+'</div>';}
 function relClisFiltrados(op){
   let ls=[...G.rel.clientes];
-  if(G.rel.busca){const b=G.rel.busca.toLowerCase();const bDigits=G.rel.busca.replace(/\D/g,'');ls=ls.filter(c=>(c.clienteNome||'').toLowerCase().includes(b)||(c.veiculo||'').toLowerCase().includes(b)||(c.id||'').toLowerCase().includes(b)||(bDigits.length>0&&telBateBusca(c.clienteTel,bDigits)));}
+  if(G.rel.busca){const b=G.rel.busca.toLowerCase();const bDigits=G.rel.busca.replace(/\D/g,'');ls=ls.filter(c=>(c.clienteNome||'').toLowerCase().includes(b)||(c.veiculo||'').toLowerCase().includes(b)||(c.id||'').toLowerCase().includes(b)||relTagsTexto(c).includes(b)||(bDigits.length>0&&telBateBusca(c.clienteTel,bDigits)));}
   const semData=!!(op&&op.semData);
   if(!semData&&G.rel.filtroDataInicio){const di=new Date(G.rel.filtroDataInicio+'T00:00:00');ls=ls.filter(c=>{if(!c.dtCompra)return true;return new Date(c.dtCompra+'T00:00:00')>=di;});}
   if(!semData&&G.rel.filtroDataFim){const df=new Date(G.rel.filtroDataFim+'T23:59:59');ls=ls.filter(c=>{if(!c.dtCompra)return true;return new Date(c.dtCompra+'T00:00:00')<=df;});}
-  ls.sort((a,b)=>diasDesdeCompra(b.dtCompra)-diasDesdeCompra(a.dtCompra));
+  ls.sort((a,b)=>(relTemTag(b,'PRIORIDADE')-relTemTag(a,'PRIORIDADE'))||(diasDesdeCompra(b.dtCompra)-diasDesdeCompra(a.dtCompra)));
   return ls;
 }
 function renderKanbanRel(cnt){
@@ -5752,6 +5759,7 @@ function renderKanbanRel(cnt){
         ${aniv?'<span style="position:absolute;top:8px;right:8px;font-size:14px" title="Aniversário este mês!">🎂</span>':''}
         <div class="card-id">${c.id}</div>
         <div class="card-nome">${c.clienteNome||'(sem nome)'}</div>
+        ${relTagsHtml(c)}
         <div class="card-sub"><i class="ti ti-car"></i>${c.veiculo||'Veículo não informado'}</div>
         <div class="card-acao" style="background:${col.bg};color:${col.cor}"><i class="ti ti-bolt"></i>${col.acolabel}</div>
         ${renderSubStatusRel(c,col)}
