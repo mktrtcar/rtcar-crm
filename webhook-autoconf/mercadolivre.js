@@ -493,6 +493,17 @@ async function anunciosAutoconfPorPlaca(token){
       if(!modelo&&it.status==='active'&&it.location&&it.seller_contact)modelo=it;
     }catch(e){}
   }
+  // Os anuncios do Autoconf foram sendo trocados pelos nossos: quando nenhum
+  // deles serve de modelo (endereco/contato), usa um anuncio NOSSO ativo (04/12/2026)
+  if(!modelo){
+    try{
+      const nossos=(await db.collection('ml_anuncios').get()).docs.map(d=>d.data()).filter(a=>a.itemId&&a.status!=='closed');
+      for(const a of nossos.slice(0,15)){
+        try{const it=await apiML('/items/'+a.itemId,token);
+          if(it.status==='active'&&it.location&&it.seller_contact){modelo=it;break;}}catch(e){}
+      }
+    }catch(e){}
+  }
   return{mapa,modelo};
 }
 function montarAnuncioML(carro,site,ac,attrsCat,modelo){
