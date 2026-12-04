@@ -774,6 +774,8 @@ function renderDetalhe(id){
           <div class="det-sec-title">Sobre este veículo</div>
           ${modoAdmin ? `<textarea onchange="salvarCampoDetalhe('${v.id}','descricao',this.value)" style="width:100%;min-height:100px;padding:8px;border-radius:6px;border:1px solid #444;background:transparent;color:inherit;font-family:inherit">${v.descricao||''}</textarea>` : `<div class="det-descricao">${v.descricao}</div>`}
         </div>` : ''}
+
+        ${modoAdmin ? `<button id="btn-imprimir-preco" onclick="imprimirPreco('${v.id}')" style="width:100%;padding:12px;border-radius:8px;border:1px solid #e8452a;background:transparent;color:#e8452a;font-weight:bold;font-size:15px;cursor:pointer;margin-bottom:16px">🖨️ Imprimir preço</button>` : ''}
       </div>
 
       <div>
@@ -793,6 +795,66 @@ function renderDetalhe(id){
       </div>
     </div>
     </div>`;
+}
+// "Imprimir preço" (04/12/2026, pedido da Aline): folha A4 deitada com logo,
+// preço do site e QR Code para a página do carro. Só no modo admin.
+function carregarQrLib(){
+  if(window.qrcode) return Promise.resolve();
+  return new Promise((ok,erro)=>{const s=document.createElement('script');
+    s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
+    s.onload=ok;s.onerror=()=>erro(new Error('QR Code não carregou'));document.head.appendChild(s);});
+}
+async function imprimirPreco(id){
+  const v = ESTOQUE.find(x=>x.id===id); if(!v) return;
+  const preco = precoDefinido(v);
+  if(!preco){ alert('Este carro está sem preço definido no site ("Consulte o preço"). Coloque o preço antes de imprimir.'); return; }
+  const btn = document.getElementById('btn-imprimir-preco'); const txt = btn ? btn.innerHTML : '';
+  if(btn){ btn.disabled = true; btn.innerHTML = 'Gerando...'; }
+  try{
+    await carregarQrLib();
+    const esc = s => String(s==null?'':s).replace(/[&<>"]/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    const link = location.origin + '/#/carro/' + encodeURIComponent(v.id);
+    const q = qrcode(0,'M'); q.addData(link); q.make();
+    const qrSvg = q.createSvgTag({cellSize:4, margin:0, scalable:true});
+    const titulo = [v.marca, v.modelo, v.ano].filter(Boolean).join(' ');
+    const km = (v.km!==undefined && v.km!=='' && !isNaN(Number(String(v.km).replace(/\D/g,'')))) ? Number(String(v.km).replace(/\D/g,'')).toLocaleString('pt-BR') + ' KM' : '—';
+    const precoTxt = 'R$ ' + preco.toLocaleString('pt-BR', {minimumFractionDigits:2, maximumFractionDigits:2});
+    const logo = new URL('logo.png', location.href).href;
+    const html = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Preço - ${esc(titulo)}</title><style>
+@page{size:A4 landscape;margin:0}
+*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+html,body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff}
+.folha{width:297mm;height:209mm;padding:0 16mm 12mm;overflow:hidden}
+.topo{background:#111;margin:0 -16mm;padding:2mm 16mm;display:flex;align-items:center;justify-content:space-between}
+.topo img{height:40mm;margin:-6mm 0 -6mm -10mm}
+.topo .end{color:#fff;font-size:15pt}
+.titulo{font-size:40pt;font-weight:bold;margin-top:8mm;text-transform:uppercase}
+.versao{font-size:22pt;margin-top:2mm;text-transform:uppercase}
+hr{border:0;border-top:2px solid #111;margin:6mm 0}
+.preco{font-size:${precoTxt.length>14?92:104}pt;font-weight:bold;text-align:center;line-height:1;letter-spacing:-1px;white-space:nowrap}
+.dados{display:flex;justify-content:space-between;gap:16mm;font-size:19pt;white-space:nowrap}
+.qr{display:flex;align-items:center;justify-content:flex-end;gap:5mm;text-align:right;font-size:13pt;line-height:1.35;white-space:nowrap}
+.qr svg{width:30mm;height:30mm;display:block}
+.qr strong{font-size:15pt;color:#e8452a}
+</style></head><body><div class="folha">
+<div class="topo"><img src="${logo}" alt="RT Car"><div class="end">Otto Renaux, 135 · Brusque/SC</div></div>
+<div class="titulo">${esc(titulo)}</div>
+<div class="versao">${esc(v.versao||'')}</div>
+<hr><div class="preco">${precoTxt}</div><hr>
+<div class="dados"><div><b>COMBUSTÍVEL:</b> ${esc(v.combustivel||'—')}</div><div><b>QUILOMETRAGEM:</b> ${km}</div></div>
+<hr>
+<div class="qr"><div><strong>Saiba mais aqui</strong><br>Aponte a câmera<br>do celular e veja todas as fotos</div>${qrSvg}</div>
+</div></body></html>`;
+    const antigo = document.getElementById('frame-imprimir-preco'); if(antigo) antigo.remove();
+    const fr = document.createElement('iframe'); fr.id = 'frame-imprimir-preco';
+    fr.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+    document.body.appendChild(fr);
+    const d = fr.contentWindow.document; d.open(); d.write(html); d.close();
+    const img = d.querySelector('img');
+    await new Promise(ok=>{ if(img.complete) return ok(); img.onload = ok; img.onerror = ok; setTimeout(ok, 4000); });
+    fr.contentWindow.focus(); fr.contentWindow.print();
+  }catch(e){ console.error(e); alert('Não consegui gerar a folha de preço: ' + e.message); }
+  finally{ if(btn){ btn.disabled = false; btn.innerHTML = txt; } }
 }
 function trocarFoto(id,n,el){
   document.getElementById('foto-grande').src = fotoUrl(id,n);
