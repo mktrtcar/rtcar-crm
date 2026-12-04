@@ -112,6 +112,8 @@ async function exigirGestorWM(req){
   return dec;
 }
 const WM_PRECO_MINIMO=100000;
+// numero ou texto ("R$ 99.900,00", "99900") -> 99900
+const precoNumWM=v=>typeof v==='number'?Math.round(v):(parseInt(String(v||'').replace(/,\d{1,2}$/,'').replace(/\D/g,''),10)||0);
 const placaWM=p=>String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const placaAntigaWM=p=>/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p)?p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5):p;
 const anuncioDeXml=x=>({codigo:tagWM(x,'CodigoAnuncio'),placa:tagWM(x,'Placa'),marcaId:tagWM(x,'CodigoMarca'),modeloId:tagWM(x,'CodigoModelo'),versaoId:tagWM(x,'CodigoVersao'),
@@ -181,7 +183,7 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     const chave=placaWM(v.placa);
     if(chave.length!==7){res.status(400).json({erro:'Placa inválida'});return;}
     const site=await siteDoCarroWM(v);
-    const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+    const preco=precoNumWM(v.preco||(site&&site.preco));
     const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))];
     const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||'').replace(/\D/g,'');
     const anoFab=String(v.anoFabricacao||String((site&&site.ano)||'').split('/')[0]||anoModelo).replace(/\D/g,'');
@@ -288,7 +290,7 @@ async function regraPrecoWM(executar){
   for(const d of s.docs){
     const a=d.data();if(!a.codigo)continue;
     const site=await siteDoCarroWM({placa:a.placa||d.id});
-    const preco=Math.round(Number(String((site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+    const preco=precoNumWM(site&&site.preco);
     if(!(preco>1)||preco>=WM_PRECO_MINIMO)continue;
     const nome=((site&&[site.marca,site.modelo,site.ano].filter(Boolean).join(' '))||'')+' '+(a.placa||d.id)+' R$ '+preco.toLocaleString('pt-BR');
     abaixo.push(nome);if(!executar)continue;
