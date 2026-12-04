@@ -111,6 +111,7 @@ async function exigirGestorWM(req){
   if(!EMAILS_GESTOR_WM.includes(String(dec.email||'').toLowerCase())){const e=new Error('Sem permissão');e.status=403;throw e;}
   return dec;
 }
+const WM_PRECO_MINIMO=100000;
 const placaWM=p=>String(p||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const placaAntigaWM=p=>/^[A-Z]{3}[0-9][A-J][0-9]{2}$/.test(p)?p.slice(0,4)+'ABCDEFGHIJ'.indexOf(p[4])+p.slice(5):p;
 const anuncioDeXml=x=>({codigo:tagWM(x,'CodigoAnuncio'),placa:tagWM(x,'Placa'),marcaId:tagWM(x,'CodigoMarca'),modeloId:tagWM(x,'CodigoModelo'),versaoId:tagWM(x,'CodigoVersao'),
@@ -186,6 +187,8 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
     const anoFab=String(v.anoFabricacao||String((site&&site.ano)||'').split('/')[0]||anoModelo).replace(/\D/g,'');
     const falta=[];
     if(!(preco>1))falta.push('preço');
+    // 04/12/2026 (regra da Aline): na Webmotors so' carro a partir de R$ 100 mil
+    else if(preco<WM_PRECO_MINIMO){res.status(422).json({erro:'Webmotors: só anunciamos carros a partir de R$ 100.000 (este está R$ '+preco.toLocaleString('pt-BR')+').'});return;}
     if(!fotos.length)falta.push('fotos no site');
     if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão da Webmotors');
     if(!anoModelo)falta.push('ano');
@@ -272,4 +275,41 @@ exports.webmotorsDespublicar=onRequest({region:'southamerica-east1',cors:true,se
     if(placa)await db.collection('webmotors_anuncios').doc(placa).set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:dec.email||'',retornoExclusao:r.retorno||''},{merge:true});
     res.json({ok:true,retorno:r.retorno||''});
   }catch(e){console.error('webmotorsDespublicar',e);res.status(e.status||500).json({erro:e.message});}
+});
+
+/* 04/12/2026 - regra da Aline: na Webmotors so' carro a partir de R$ 100 mil.
+   De hora em hora confere o preco atual (site_veiculos, que vem do sistema) de cada
+   anuncio nosso na Webmotors; se baixou de R$ 100 mil, tira o anuncio (ExcluirCarro
+   motivo "1") e avisa a Aline no WhatsApp. Carro sem preco no site nao e' mexido. */
+const {onSchedule:onScheduleWM}=require('firebase-functions/v2/scheduler');
+async function regraPrecoWM(executar){
+  const s=await db.collection('webmotors_anuncios').where('status','==','enviado').get();
+  const tirados=[],falhas=[],abaixo=[];
+  for(const d of s.docs){
+    const a=d.data();if(!a.codigo)continue;
+    const site=await siteDoCarroWM({placa:a.placa||d.id});
+    const preco=Math.round(Number(String((site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+    if(!(preco>1)||preco>=WM_PRECO_MINIMO)continue;
+    const nome=((site&&[site.marca,site.modelo,site.ano].filter(Boolean).join(' '))||'')+' '+(a.placa||d.id)+' R$ '+preco.toLocaleString('pt-BR');
+    abaixo.push(nome);if(!executar)continue;
+    try{
+      const xml=await chamarWM('ExcluirCarro',`<pCodigoAnuncio>${xmlEsc(a.codigo)}</pCodigoAnuncio><pMotivoExclusao>1</pMotivoExclusao>`);
+      const r=anuncioDeXml(xml);
+      if(r.retorno&&r.retorno!=='500')throw new Error('retorno '+r.retorno);
+      await d.ref.set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:'regra 100 mil',motivoRemocao:'preço abaixo de R$ 100 mil ('+preco+')'},{merge:true});
+      tirados.push(nome);
+    }catch(e){falhas.push(nome+' ('+e.message.slice(0,60)+')');}
+  }
+  if(executar&&(tirados.length||falhas.length)){
+    const NL=String.fromCharCode(10);
+    const texto='🚗 Webmotors: carros abaixo de R$ 100 mil tirados do anúncio (regra da loja):'+NL+(tirados.join(NL)||'-')+(falhas.length?NL+NL+'⚠️ Não consegui tirar (tirar à mão):'+NL+falhas.join(NL):'');
+    await db.collection('mensagens_avulsas').add({destino:'Aline',texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'webmotorsRegraPreco'});
+  }
+  return {abaixo,tirados,falhas};
+}
+exports.webmotorsRegraPreco=onScheduleWM({region:'southamerica-east1',schedule:'every 60 minutes',timeZone:'America/Sao_Paulo',secrets:[WM_SENHA],timeoutSeconds:300},async()=>{
+  const r=await regraPrecoWM(true);console.log('webmotorsRegraPreco',JSON.stringify(r));
+});
+exports.webmotorsRegraPrecoVer=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:120},async(req,res)=>{
+  try{await exigirGestorWM(req);res.json(await regraPrecoWM(false));}catch(e){res.status(e.status||500).json({erro:e.message});}
 });
