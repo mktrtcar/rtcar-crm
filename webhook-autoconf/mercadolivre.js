@@ -468,6 +468,19 @@ async function atributosCarros(token){
   if(!_attrsCarros)_attrsCarros=await apiML(`/categories/${CATEGORIA_CARROS}/attributes`,token);
   return _attrsCarros;
 }
+/* Motos (04/12/2026, pedido da Aline - tirar as 2 Harleys do Autoconf): vao na
+   categoria Motos do ML (MLB1763, dominio MLB-MOTORCYCLES). Obrigatorios la':
+   MOTO_TYPE, BRAND, MODEL, VEHICLE_YEAR, KILOMETERS. Sem portas e sem
+   VEHICLE_TYPE. Marca/modelo/tipo que o sistema nao tem (ex.: modelo "DAVISON")
+   vem do anuncio do Autoconf quando e' troca. */
+const CATEGORIA_MOTOS='MLB1763';
+let _attrsMotos=null;
+async function atributosMotos(token){
+  if(!_attrsMotos)_attrsMotos=await apiML(`/categories/${CATEGORIA_MOTOS}/attributes`,token);
+  return _attrsMotos;
+}
+const ehMotoML=carro=>MOTO_ML.test(String((carro&&carro.marca)||'').trim());
+async function atributosDoVeiculo(carro,attrsCarros,token){return ehMotoML(carro)?await atributosMotos(token):attrsCarros;}
 async function anunciosAutoconfPorPlaca(token){
   const cfg=(await refConfig().get()).data()||{};
   const mapa={};let modelo=null;
@@ -484,6 +497,7 @@ async function anunciosAutoconfPorPlaca(token){
 }
 function montarAnuncioML(carro,site,ac,attrsCat,modelo){
   const avisos=[];
+  const moto=ehMotoML(carro);
   const val=(id,nome)=>{const a=attrsCat.find(x=>x.id===id);const v=a&&(a.values||[]).find(x=>normML(x.name)===normML(nome));return v?{id,value_id:v.id,value_name:v.name}:(nome?{id,value_name:String(nome)}:null);};
   const doAc=id=>{const a=ac&&(ac.attributes||[]).find(x=>x.id===id);return a&&(a.value_id||a.value_name)?{id,value_id:a.value_id||undefined,value_name:a.value_name}:null;};
   const marcaTxt=MARCA_ALIAS[normML(carro.marca)]||carro.marca;
@@ -509,8 +523,9 @@ function montarAnuncioML(carro,site,ac,attrsCat,modelo){
   for(const n of cands){const v=val('FUEL_TYPE',n);if(v&&v.value_id){fuel=v;break;}}
   if(!fuel)fuel=doAc('FUEL_TYPE');
   if(!fuel)avisos.push('Sem combustível (nem na Avaliação nem no anúncio do Autoconf)');
-  const portas=(site&&site.portas)||(doAc('DOORS')||{}).value_name||'';
-  if(!portas)avisos.push('Sem número de portas');
+  const portas=moto?'':(site&&site.portas)||(doAc('DOORS')||{}).value_name||'';
+  if(!portas&&!moto)avisos.push('Sem número de portas');
+  const motoTipo=moto?doAc('MOTO_TYPE'):null;
   const camb=site&&site.cambio==='Automático'?'Automática':site&&site.cambio==='Manual'?'Manual':'';
   // Titulo sempre completo (pedido da Aline, 05/11/2026): usa a versao MAIS
   // COMPLETA entre o sistema e o site (ex.: sistema "ENDURANCE", site "1.3
@@ -520,11 +535,13 @@ function montarAnuncioML(carro,site,ac,attrsCat,modelo){
   const limpaVs=vs=>{let w=String(vs||'').trim().split(/\s+/).filter(Boolean);
     while(w.length&&(normML(w[0])===normML(marcaTxt)||normML(w[0])===normML(carro.marca)||palavrasModelo.has(normML(w[0]))))w=w.slice(1);
     return w.join(' ');};
-  const versao=[carro.versao,site&&site.versao].map(limpaVs).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
+  const versao=[carro.versao,site&&site.versao,moto&&(doAc('TRIM')||{}).value_name].map(limpaVs).filter(Boolean).sort((a,b)=>b.length-a.length)[0]||'';
+  // Moto: o modelo no sistema costuma vir errado ("DAVISON"); no titulo vai o modelo do ML.
+  const modeloTitulo=moto&&model&&model.value_name?model.value_name:modeloTxt;
   const precoSite=Number(site&&site.preco)||0, precoSis=Number(carro.preco)||0;
   const preco=precoSite>1?precoSite:precoSis;
   if(!(preco>=3000))avisos.push('Sem preço (o ML não aceita "Consulte o preço")');
-  if(MOTO_ML.test(String(carro.marca||'')))avisos.push('Moto: vai na categoria de motos do ML (ainda não feita)');
+  if(moto&&!motoTipo)avisos.push('Moto: sem tipo de moto (Custom, Street...) - só dá pela troca do anúncio do Autoconf');
   const fotos=((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean).slice(0,25);
   if(!fotos.length)avisos.push('Sem fotos no site');
   const cor=(site&&site.cor)||carro.cor||'';
@@ -534,7 +551,7 @@ function montarAnuncioML(carro,site,ac,attrsCat,modelo){
     {id:'TRIM',value_name:versao||modeloTxt},
     {id:'KILOMETERS',value_name:`${km||0} km`},
     zeroKm?null:{id:'LICENSE_PLATE',value_name:String(carro.placa||'').toUpperCase().replace(/[^A-Z0-9]/g,'')},
-    val('VEHICLE_TYPE','Carros e caminhonetes'),
+    moto?motoTipo:val('VEHICLE_TYPE','Carros e caminhonetes'),
     fuel,
     portas?{id:'DOORS',value_name:String(portas)}:null,
     camb?val('TRANSMISSION',camb):doAc('TRANSMISSION'),
@@ -553,8 +570,8 @@ function montarAnuncioML(carro,site,ac,attrsCat,modelo){
   }
   const ano=(site&&site.ano)||`${carro.anoFabricacao||''}/${carro.anoModelo||''}`;
   const anuncio={
-    title:titulo60(`${capitaliza(marcaTxt)} ${capitaliza(modeloTxt)} ${capitaliza(versao)} ${anoMod||ano}`),
-    category_id:CATEGORIA_CARROS,
+    title:titulo60(`${capitaliza(marcaTxt)} ${capitaliza(modeloTitulo)} ${capitaliza(versao)} ${anoMod||ano}`),
+    category_id:moto?CATEGORIA_MOTOS:CATEGORIA_CARROS,
     price:preco,currency_id:'BRL',available_quantity:1,
     buying_mode:'classified',listing_type_id:'silver',
     condition:zeroKm?'new':'used',
@@ -619,7 +636,7 @@ exports.mercadoLivrePrevia=onRequest({region:'southamerica-east1',timeoutSeconds
       const site=docs[0]?{...docs[0]}:null;
       if(site)for(const k of ['combustivel','portas','cambio','descricao','cor'])if(!site[k])site[k]=(docs.find(d=>d[k])||{})[k];
       const ac=acPorPlaca[placaChaveML(carro.placa)]||acPorPlaca[placaChaveML(carro._id)]||null;
-      const {anuncio,avisos}=montarAnuncioML(carro,site,ac,attrsCat,modelo);
+      const {anuncio,avisos}=montarAnuncioML(carro,site,ac,await atributosDoVeiculo(carro,attrsCat,token),modelo);
       const v=await validarML(anuncio,token);
       saida.push({placa:carro.placa,carro:anuncio.title,preco:anuncio.price,fotos:anuncio.pictures.length,
         jaNoMLpeloAutoconf:ac?ac.id:null,avisos,validacaoML:v,
@@ -789,7 +806,7 @@ exports.mercadoLivrePublicar=onRequest({region:'southamerica-east1',timeoutSecon
     if(site)for(const k of ['combustivel','portas','cambio','descricao','cor'])if(!site[k])site[k]=(docs.find(d=>d[k])||{})[k];
     const attrsCat=await atributosCarros(token);
     const {modelo}=await anunciosAutoconfPorPlaca(token);
-    const {anuncio,avisos}=montarAnuncioML(carro,site,null,attrsCat,modelo);
+    const {anuncio,avisos}=montarAnuncioML(carro,site,null,await atributosDoVeiculo(carro,attrsCat,token),modelo);
     aplicarEscolhaML(anuncio,req.body&&req.body.escolha);
     const bloqueio=avisos.filter(a=>/Sem preço|Sem fotos|não existe na lista|Sem combustível|Sem número de portas|moto/i.test(a));
     if(bloqueio.length){res.status(422).json({erro:'Faltam dados',avisos:bloqueio});return;}
@@ -1008,7 +1025,7 @@ exports.mercadoLivreTrocar=onRequest({region:'southamerica-east1',timeoutSeconds
     const attrsCat=await atributosCarros(token);
     let {modelo}=await anunciosAutoconfPorPlaca(token);
     if(!modelo&&ac.location&&ac.seller_contact)modelo=ac;
-    const {anuncio,avisos}=montarAnuncioML(carro,site,ac,attrsCat,modelo);
+    const {anuncio,avisos}=montarAnuncioML(carro,site,ac,await atributosDoVeiculo(carro,attrsCat,token),modelo);
     const bloqueio=avisos.filter(a=>/Sem preço|Sem fotos|não existe na lista|Sem combustível|Sem número de portas|moto/i.test(a));
     if(bloqueio.length){res.status(422).json({erro:'Faltam dados',avisos:bloqueio,encerrouAutoconf:false});return;}
     const v=await validarML(anuncio,token);
