@@ -609,6 +609,8 @@ function mesmoZeroKm(a,site){
   const n=x=>String(x||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9]/g,'');
   const t=n(a.titulo),marca=n(MARCA_ALIAS[normML(site.marca)]||site.marca),mod=n(String(site.modelo||'').split(/\s+/)[0]);
   const ano=String(site.ano||'').split('/').pop();
+  // Dolphin x Dolphin Mini (04/12/2026): mesmo modelo/ano, carros diferentes
+  const mini=/MINI/.test(n(site.marca)+n(site.modelo)+n(site.versao));if(mini!==/MINI/.test(t))return false;
   return !!marca&&!!mod&&(n(a.marca)===marca||t.startsWith(marca))&&(n(a.modelo).startsWith(mod)||t.includes(mod))&&(!ano||t.includes(ano)||/\.\.\.$/.test(String(a.titulo||'')));
 }
 async function validarML(anuncio,token){
