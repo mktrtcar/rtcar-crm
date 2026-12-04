@@ -311,7 +311,8 @@ async function buscarLeadsNapista(){
   const hoje=new Date(),ini=new Date(Date.now()-2*864e5);
   const dia=d=>d.toLocaleDateString('en-CA',{timeZone:'America/Sao_Paulo'});
   let novos=0,vistos=0;
-  for(let page=0;page<10;page++){
+  // A Na Pista numera as paginas a partir de 1 (page=0 dava 400 "must be greater than or equal to 1" e nenhum lead entrava - corrigido 04/12/2026)
+  for(let page=1;page<=10;page++){
     const j=await chamar('GET',`/seller/${sellerId}/leads?`+new URLSearchParams({initialDate:dia(ini),endDate:dia(hoje),page:String(page),size:'50'}).toString());
     for(const l of (j.pageData||[])){
       vistos++;
@@ -325,7 +326,7 @@ async function buscarLeadsNapista(){
       }
       await ref.set({recebidoEm:new Date().toISOString(),bruto:JSON.stringify(l).slice(0,20000),resultado});
     }
-    if(!j.totalPages||page+1>=j.totalPages)break;
+    if(!j.totalPages||page>=j.totalPages)break;
   }
   await db.collection('napista_config').doc('oauth').set({ultimaBuscaLeads:new Date().toISOString(),ultimaBuscaResultado:`${vistos} vistos, ${novos} novos`},{merge:true});
   return `${vistos} vistos, ${novos} novos`;
