@@ -775,7 +775,7 @@ function renderDetalhe(id){
           ${modoAdmin ? `<textarea onchange="salvarCampoDetalhe('${v.id}','descricao',this.value)" style="width:100%;min-height:100px;padding:8px;border-radius:6px;border:1px solid #444;background:transparent;color:inherit;font-family:inherit">${v.descricao||''}</textarea>` : `<div class="det-descricao">${v.descricao}</div>`}
         </div>` : ''}
 
-        ${modoAdmin ? `<button id="btn-imprimir-preco" onclick="imprimirPreco('${v.id}')" style="width:100%;padding:12px;border-radius:8px;border:1px solid #e8452a;background:transparent;color:#e8452a;font-weight:bold;font-size:15px;cursor:pointer;margin-bottom:16px">🖨️ Imprimir preço</button>` : ''}
+        ${(modoAdmin || dentroDoSistema) ? `<button id="btn-imprimir-preco" onclick="imprimirPreco('${v.id}')" style="width:100%;padding:12px;border-radius:8px;border:1px solid #e8452a;background:transparent;color:#e8452a;font-weight:bold;font-size:15px;cursor:pointer;margin-bottom:16px">🖨️ Imprimir preço</button>` : ''}
       </div>
 
       <div>
@@ -941,6 +941,11 @@ async function carregarConfig(){
 // esses controles - modoAdmin so vira true com um usuario autenticado de
 // verdade.
 let modoAdmin = false;
+// "Imprimir preço" (04/12/2026): aparece também para quem abre o site dentro
+// do sistema (Marketing › Site), mesmo sem login no admin do site - a Marcela
+// não tinha esse login e o botão não aparecia. Visitante comum (site aberto
+// direto, fora de iframe) continua sem ver o botão.
+const dentroDoSistema = (()=>{ try{ return window.self !== window.top; }catch(e){ return true; } })();
 firebase.auth().onAuthStateChanged(user => {
   modoAdmin = !!user;
   rotear();
