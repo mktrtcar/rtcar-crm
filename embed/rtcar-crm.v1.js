@@ -2055,9 +2055,8 @@ function milenaPainelHtml(){
   const it=milPerIntervalo();
   const stP=it.ok?statsMilenaIntervalo(it.ini,it.fim):null;
   const agora=new Date().toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'});
-  const metas=it.modo==='mes'
-    ?milenaMetasHtml(stP,it.atual?'':' – '+it.rot)
-    :`<div style="font-size:13px;color:var(--tx3);text-align:center">As metas (Zona 1, 2 e 3) são do mês: aparecem no filtro <b>ESTE MÊS</b>.</div>`;
+  // 07/12/2026 (Aline): metas continuam sempre na tela, contando o mesmo intervalo do quadro ao lado.
+  const metas=milenaMetasHtml(stP||statsMilenaIntervalo('2100-01-01','2100-01-01'),it.modo==='mes'&&it.atual?'':' – '+it.rot);
   return `<div style="padding:16px 18px;display:flex;flex-direction:column;gap:14px">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
       <div style="font-size:30px;font-weight:800">📺 Painel Compra e Relacionamento</div>
@@ -5974,57 +5973,47 @@ function renderPainelRel(cnt){
   }
   iniciarTempoRealRel(); // 01/12/2026: painel atualiza sozinho quando alguem cadastra (NPS, visita, indicacao, cliente)
   const hojeIso=hojeISOlocal(0);
-  // 07/12/2026 (Aline/Rafa): o painel tem o proprio filtro (Este mes < DEZ/26 >,
-  // Periodo, Todos, Semanal), igual ao Dashboard da Estetica. Se alguem preencher
-  // as datas do topo do Relacionamento, o painel passa pra PERIODO com essas datas.
+  // 07/12/2026 (Aline): os quadrados ficam exatamente como eram (Dia / Semana / Mes + meta Zona 1).
+  // So' muda a barra de cima (Este mes < DEZ/26 >, Periodo, Todos, Semanal, igual a Estetica):
+  // ela escolhe o intervalo da 3a coluna. Dia e Semana continuam sendo hoje e a semana atual.
+  // Se alguem preencher as datas do topo do Relacionamento, o filtro passa pra PERIODO com elas.
   const p=milPer();
   const chaveTopo=(G.rel.filtroDataInicio||'')+'|'+(G.rel.filtroDataFim||'');
   if(chaveTopo!=='|'&&chaveTopo!==G.rel._painelTopoVisto){p.modo='periodo';p.ini=G.rel.filtroDataInicio||'2000-01-01';p.fim=G.rel.filtroDataFim||hojeISOlocal(0);}
   G.rel._painelTopoVisto=chaveTopo==='|'?'':chaveTopo;
   const it=milPerIntervalo();
-  // Mes atual: continua Dia / Semana / Mes (como era). Outro mes, semana, periodo ou todos: 1 numero grande.
-  const tresCol=it.modo==='mes'&&it.atual;
   const sem=limitesSemanaAtual();
-  const vazio={};REL_PAINEL_ITENS.forEach(([k])=>{vazio[k]=[];});
-  const stP=it.ok?statsMilenaIntervalo(it.ini,it.fim):vazio;
-  const stD=tresCol?statsMilenaIntervalo(hojeIso,hojeIso):null,stS=tresCol?statsMilenaIntervalo(sem.ini,sem.fim):null;
-  const nVis=stP.cesta.length+stP.vitri.length;
-  const comMeta=it.modo==='mes';
-  const num=(st,k,ini,fim,quadro,tam,cor)=>it.ok||st!==stP
-    ?`<span onclick="milenaDetalhe('${k}','${ini}','${fim}','${quadro}')" title="Clique para ver quem é" style="cursor:pointer;font-size:${tam}px;font-weight:800;line-height:1;color:${cor}">${st[k].length}</span>`
-    :`<span style="font-size:${tam}px;font-weight:800;line-height:1;color:var(--tx3)">–</span>`;
+  const mIni=it.ok?it.ini:'2100-01-01',mFim=it.ok?it.fim:'2100-01-01';
+  const stD=statsMilenaIntervalo(hojeIso,hojeIso),stS=statsMilenaIntervalo(sem.ini,sem.fim),stM=statsMilenaIntervalo(mIni,mFim);
+  const nVis=stM.cesta.length+stM.vitri.length;
+  const nomeMes=it.rot;
+  const rotMes=it.titulo;
+  const num=(st,k,ini,fim,quadro,tam,cor)=>`<span onclick="milenaDetalhe('${k}','${ini}','${fim}','${quadro}')" title="Clique para ver quem é" style="cursor:pointer;font-size:${tam}px;font-weight:800;line-height:1;color:${cor}">${st[k].length}</span>`;
   const quadro=([k,emo,label,cor,meta])=>{
-    const nPer=stP[k].length;
+    const nMes=stM[k].length;
     const alvo=meta==='vis'?REL_META_VISITAS:meta;
-    const feito=meta==='vis'?nVis:nPer;
+    const feito=meta==='vis'?nVis:nMes;
     const pct=Math.min(100,Math.round(feito/alvo*100));
     const ok=feito>=alvo;
     const metaTxt=meta==='vis'
       ?`Meta Zona 1 (1 ano + 2 anos): <b>${nVis} / ${alvo}</b>`
-      :`Meta Zona 1: <b>${nPer} / ${alvo}</b>`;
-    const numeros=tresCol
-      ?`<div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;align-items:end;text-align:center">
-        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Dia</div>${num(stD,k,hojeIso,hojeIso,'Hoje',30,cor)}</div>
-        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Semana</div>${num(stS,k,sem.ini,sem.fim,'Semana',30,cor)}</div>
-        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Mês</div>${num(stP,k,it.ini,it.fim,'Mês',44,cor)}${meta==='vis'?'':`<span style="font-size:22px;font-weight:700;color:var(--tx3)"> / ${alvo}</span>`}</div>
-      </div>`
-      :`<div style="text-align:center"><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">${it.titulo} · ${it.modo==='mes'?it.curto:it.rot}</div>${num(stP,k,it.ini,it.fim,it.titulo,44,cor)}${comMeta&&meta!=='vis'?`<span style="font-size:22px;font-weight:700;color:var(--tx3)"> / ${alvo}</span>`:''}</div>`;
-    const barra=comMeta?`<div>
-        <div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${cor}"></div></div>
-        <div style="font-size:12px;color:var(--tx2);margin-top:5px">${ok?'✅ Bateu a Zona 1! ':''}${metaTxt}${ok?'':` · faltam <b style="color:${cor}">${alvo-feito}</b>`}</div>
-      </div>`:'';
+      :`Meta Zona 1: <b>${nMes} / ${alvo}</b>`;
     return `<div style="background:var(--bg2);border:1px solid var(--bdr);border-top:5px solid ${cor};border-radius:14px;padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0">
       <div style="font-size:17px;font-weight:700;color:${cor}">${emo} ${label}</div>
-      ${numeros}
-      ${barra}
+      <div style="display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:6px;align-items:end;text-align:center">
+        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Dia</div>${num(stD,k,hojeIso,hojeIso,'Hoje',30,cor)}</div>
+        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">Semana</div>${num(stS,k,sem.ini,sem.fim,'Semana',30,cor)}</div>
+        <div><div style="font-size:11px;color:var(--tx3);margin-bottom:4px">${rotMes}</div>${num(stM,k,mIni,mFim,rotMes,44,cor)}${meta==='vis'?'':`<span style="font-size:22px;font-weight:700;color:var(--tx3)"> / ${alvo}</span>`}</div>
+      </div>
+      <div>
+        <div style="height:8px;background:var(--bg3);border-radius:4px;overflow:hidden"><div style="height:100%;width:${pct}%;background:${cor}"></div></div>
+        <div style="font-size:12px;color:var(--tx2);margin-top:5px">${ok?'✅ Bateu a Zona 1! ':''}${metaTxt}${ok?'':` · faltam <b style="color:${cor}">${alvo-feito}</b>`}</div>
+      </div>
     </div>`;};
-  const legenda=tresCol
-    ?`Dia: ${hoje(0)} · Semana: ${isoParaBR(sem.ini)} a ${isoParaBR(sem.fim)} · Mês: ${it.rot}`
-    :`${it.titulo}: ${it.rot}${comMeta?'':' · as metas são do mês (aparecem no ESTE MÊS)'}`;
   cnt.innerHTML=`<div style="display:flex;flex-direction:column;gap:14px">
     <div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
       <div style="font-size:24px;font-weight:800">📺 Painel Compra e Relacionamento</div>
-      <div style="font-size:12px;color:var(--tx3)">${legenda} · clique no número para ver quem é</div>
+      <div style="font-size:12px;color:var(--tx3)">Dia: ${hoje(0)} · Semana: ${isoParaBR(sem.ini)} a ${isoParaBR(sem.fim)} · ${rotMes}: ${nomeMes} · clique no número para ver quem é</div>
     </div>
     ${milPerBarraHtml()}
     <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px">${REL_PAINEL_ITENS.map(quadro).join('')}</div>
