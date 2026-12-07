@@ -2480,13 +2480,21 @@ function milenaQuadroHtml(titulo,sub,st,extra,ini,fim){
 const MIL_MESES=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
 function milPer(){if(!G.milPer)G.milPer={modo:'mes',mesOff:0,semOff:0,ini:'',fim:''};return G.milPer;}
 function milIso(d){return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+// Semana sempre de segunda a domingo (07/12/2026, Aline), mesmo virando o mes.
+function milSemanaCheia(off){
+  const hj=new Date();const dow=(hj.getDay()+6)%7;
+  const seg=new Date(hj.getFullYear(),hj.getMonth(),hj.getDate()-dow+7*(off||0));
+  const dom=new Date(seg.getFullYear(),seg.getMonth(),seg.getDate()+6);
+  return{ini:milIso(seg),fim:milIso(dom)};
+}
 function milPerIntervalo(){
   const p=milPer();const hj=new Date();
+  if(p.modo==='hoje'){
+    const off=p.diaOff||0;const d=milIso(new Date(hj.getFullYear(),hj.getMonth(),hj.getDate()+off));
+    return{modo:'hoje',ini:d,fim:d,ok:true,titulo:off===0?'Hoje':'Dia',rot:isoParaBR(d),curto:isoParaBR(d).slice(0,5),atual:off===0};
+  }
   if(p.modo==='semanal'){
-    const dow=(hj.getDay()+6)%7;
-    const seg=new Date(hj.getFullYear(),hj.getMonth(),hj.getDate()-dow+7*p.semOff);
-    const dom=new Date(seg.getFullYear(),seg.getMonth(),seg.getDate()+6);
-    const ini=milIso(seg),fim=milIso(dom);
+    const {ini,fim}=milSemanaCheia(p.semOff);
     return{modo:'semanal',ini,fim,ok:true,titulo:p.semOff===0?'Esta semana':'Semana',rot:isoParaBR(ini).slice(0,5)+' a '+isoParaBR(fim).slice(0,5),atual:p.semOff===0};
   }
   if(p.modo==='periodo'){
@@ -2504,11 +2512,11 @@ function milPerBarraHtml(){
   const b=(m,txt)=>`<button onclick="milPerModo('${m}')" style="${bS}${p.modo===m?'background:#e8532b;color:#fff;border-color:#e8532b':'background:var(--bg3);color:var(--tx)'}">${txt}</button>`;
   const nS='border-radius:8px;padding:6px 11px;font-size:15px;font-weight:800;border:1px solid var(--bdr);background:var(--bg3);color:var(--tx);';
   let nav='';
-  if(p.modo==='mes'||p.modo==='semanal'){
-    const fimNav=p.modo==='mes'?p.mesOff>=0:p.semOff>=0;
+  if(p.modo==='mes'||p.modo==='semanal'||p.modo==='hoje'){
+    const fimNav=p.modo==='mes'?p.mesOff>=0:p.modo==='hoje'?(p.diaOff||0)>=0:p.semOff>=0;
     nav=`<span style="width:1px;height:26px;background:var(--bdr);margin:0 2px"></span>
       <button onclick="milPerPassar(-1)" title="Anterior" style="${nS}cursor:pointer">‹</button>
-      <span style="${nS}min-width:74px;text-align:center;font-size:13px">${p.modo==='mes'?it.curto:it.rot}</span>
+      <span style="${nS}min-width:74px;text-align:center;font-size:13px">${p.modo==='semanal'?it.rot:it.curto}</span>
       <button onclick="milPerPassar(1)" title="Próximo" ${fimNav?'disabled':''} style="${nS}${fimNav?'opacity:.35;cursor:default':'cursor:pointer'}">›</button>`;
   }else if(p.modo==='periodo'){
     nav=`<span style="width:1px;height:26px;background:var(--bdr);margin:0 2px"></span>
@@ -2516,7 +2524,7 @@ function milPerBarraHtml(){
       <span style="color:var(--tx3);font-size:12px">até</span>
       <input type="date" class="select-sm" value="${p.fim||''}" onchange="milPerData('fim',this.value)" style="width:145px">`;
   }
-  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${b('mes','ESTE MÊS')}${b('periodo','PERÍODO')}${b('todos','TODOS')}${b('semanal','📅 SEMANAL')}${nav}</div>`;
+  return `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">${b('mes','ESTE MÊS')}${b('periodo','PERÍODO')}${b('todos','TODOS')}${b('semanal','📅 SEMANAL')}${b('hoje','HOJE')}${nav}</div>`;
 }
 function milPerRedesenhar(){
   if(G.modulo==='relacionamento')renderRelacionamento();
@@ -2526,12 +2534,15 @@ function milPerModo(m){
   const p=milPer();p.modo=m;
   if(m==='mes')p.mesOff=0;
   if(m==='semanal')p.semOff=0;
+  if(m==='hoje')p.diaOff=0;
   if(m==='periodo'&&!p.ini&&!p.fim){p.ini=inicioFimMesAtual()[0];p.fim=hojeISOlocal(0);}
   milPerRedesenhar();
 }
 function milPerPassar(n){
   const p=milPer();
-  if(p.modo==='semanal')p.semOff=Math.min(0,p.semOff+n);else p.mesOff=Math.min(0,p.mesOff+n);
+  if(p.modo==='semanal')p.semOff=Math.min(0,p.semOff+n);
+  else if(p.modo==='hoje')p.diaOff=Math.min(0,(p.diaOff||0)+n);
+  else p.mesOff=Math.min(0,p.mesOff+n);
   milPerRedesenhar();
 }
 function milPerData(campo,valor){milPer()[campo]=valor;milPerRedesenhar();}
@@ -6471,7 +6482,7 @@ function renderPainelRel(cnt){
   if(chaveTopo!=='|'&&chaveTopo!==G.rel._painelTopoVisto){p.modo='periodo';p.ini=G.rel.filtroDataInicio||'2000-01-01';p.fim=G.rel.filtroDataFim||hojeISOlocal(0);}
   G.rel._painelTopoVisto=chaveTopo==='|'?'':chaveTopo;
   const it=milPerIntervalo();
-  const sem=limitesSemanaAtual();
+  const sem=milSemanaCheia(0); // segunda a domingo, mesmo virando o mes (07/12/2026)
   const mIni=it.ok?it.ini:'2100-01-01',mFim=it.ok?it.fim:'2100-01-01';
   const stD=statsMilenaIntervalo(hojeIso,hojeIso),stS=statsMilenaIntervalo(sem.ini,sem.fim),stM=statsMilenaIntervalo(mIni,mFim);
   const nVis=stM.cesta.length+stM.vitri.length;
