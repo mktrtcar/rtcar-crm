@@ -386,8 +386,7 @@ async function logout(){
   // da IA - o auto-refresh do Marketing/IA virou onSnapshot (18/09/2026),
   // entao precisa desinscrever (pararAutoRefreshMk/pararTimerIA), nao so
   // limpar um id de setInterval.
-  pararAutoRefreshMk();
-  pararTimerIA();
+  pararLeadsHub();pararTempoRealRel();_leadsPausadoPorIdle=false;
   if(G.mk._timerInterval){clearInterval(G.mk._timerInterval);G.mk._timerInterval=null;}
   G.user=null;G.mk.leads=[];G.rel.clientes=[];
   // Resetar visibilidade das tabs para o próximo login
@@ -493,7 +492,7 @@ async function initMarketing(){
   document.getElementById('cnt').innerHTML='<div class="full-load"><i class="ti ti-loader-2"></i> Carregando leads...</div>';
   if(!fbOk()){initDemoMarketing();toast('Modo demonstração — configure o Firebase para salvar dados.','gold',4000);}
   else{
-    try{G.mk.leads=await fbListLeads();}catch(e){console.error(e);toast('Erro ao carregar leads.','red');}
+    try{await assinarLeads();}catch(e){console.error(e);toast('Erro ao carregar leads.','red');}
     // NPS, Indicações e clientes do Relacionamento tambem aparecem no painel
     // "Hoje" do CRM e no Dashboard Geral, entao precisam estar carregados
     // mesmo que a pessoa nunca abra o modulo Relacionamento nessa sessao.
@@ -596,33 +595,54 @@ function renderPreservandoScroll(fn){
   restaurar();
   requestAnimationFrame(()=>requestAnimationFrame(restaurar));
 }
-let _mkLeadsUnsub=null;
-function iniciarAutoRefreshMk(){
-  pararAutoRefreshMk();
-  if(!fbOk()||G.mk.modoDemo)return;
-  // Trocado de polling (setInterval de 60s relendo a colecao "leads"
-  // inteira toda vez, mesmo sem nada ter mudado) pra listener em tempo
-  // real do Firestore (onSnapshot) - so cobra leitura de novo quando um
-  // documento muda de verdade, em vez de reler tudo a cada minuto pra
-  // cada aba aberta. Pedido do Claude do sistema principal via Marcela,
-  // 18/09/2026, apos auditoria de custo do Firebase (10x de R$150 pra
-  // R$1.200/mes, quase todo em Cloud Firestore). CORRECAO (25/09/2026):
-  // esse listener continua cobrando 1 leitura por documento alterado
-  // enquanto a aba ficar aberta escutando, mesmo sem renderizar nada -
-  // "parado de mostrar" nao e' "parado de escutar". Pausa/retomada real
-  // por inatividade esta logo abaixo de pararTimerIA().
-  _mkLeadsUnsub=db.collection('leads').onSnapshot(snap=>{
-    if(G.modulo!=='marketing'){pararAutoRefreshMk();return;}
-    if(algumaJanelaAberta())return;
-    G.mk.leads=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));
-    G.mk.leads.forEach(normalizarOrigemLead);
-    resgatarLeadsIaSemRespostaMk(G.mk.leads).catch(e=>console.error(e));
-    renderPreservandoScroll(renderMarketing);
-  },e=>console.error('Erro no listener de leads (Marketing):',e));
+let _mkLeadsUnsub=null; // compatibilidade: aponta pro listener unico abaixo
+// 06/12/2026 - CUSTO FIREBASE (pedido da Marcela: 98,5% das leituras eram na
+// colecao "leads", ~4 mi/dia, inclusive de madrugada). Antes havia ate 3
+// listeners de "leads" por aba (Marketing, IA, Relacionamento) e cada troca de
+// tela / volta do descanso desligava e religava o listener - e cada religada
+// RELE A COLECAO INTEIRA (~1.800 docs). O painel da Milena (TV) ainda relia
+// tudo a cada 5 min, 24h. Agora: UM listener so por aba, ligado na primeira vez
+// que precisa e mantido ligado entre as telas (so cobra 1 leitura por lead que
+// mudar). Desliga no logout/desmontar e apos 2h sem ninguem mexer (exceto a TV
+// da Milena, que fica sempre ao vivo).
+let _leadsHubUnsub=null,_leadsHubPronto=null,_leadsHubRenderT=null;
+function assinarLeads(){
+  if(G.mk.modoDemo||typeof fbOk!=='function'||!fbOk())return Promise.resolve();
+  if(_leadsHubPronto)return _leadsHubPronto;
+  let resolver;_leadsHubPronto=new Promise(r=>resolver=r);
+  _leadsHubUnsub=db.collection('leads').onSnapshot(snap=>{
+    const ls=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));
+    ls.forEach(normalizarOrigemLead);
+    _mkLeadsUnsub=_leadsHubUnsub;
+    const primeira=!!resolver;
+    aoMudarLeads(ls,primeira);
+    if(resolver){resolver();resolver=null;}
+  },e=>{console.error('Erro no listener de leads:',e);if(resolver){resolver();resolver=null;}pararLeadsHub();});
+  return _leadsHubPronto;
 }
-function pararAutoRefreshMk(){
-  if(_mkLeadsUnsub){_mkLeadsUnsub();_mkLeadsUnsub=null;}
+function aoMudarLeads(ls,primeira){
+  const mod=G.modulo;
+  const janela=mod==='marketing'&&algumaJanelaAberta();
+  const buscaIA=mod==='ia'&&document.activeElement&&document.activeElement.id==='ia-busca';
+  // Igual antes: com janela aberta no Funil (ou digitando na busca da IA) a
+  // atualizacao e' ignorada pra nao trocar o lead que esta sendo editado.
+  if(primeira||!janela)G.mk.leads=ls;
+  if(primeira||!buscaIA)G.ia.leads=ls.map(l=>({...l}));
+  if(janela||buscaIA)return;
+  clearTimeout(_leadsHubRenderT);
+  _leadsHubRenderT=setTimeout(()=>{
+    if(G.modulo==='marketing'&&!algumaJanelaAberta()){resgatarLeadsIaSemRespostaMk(G.mk.leads).catch(e=>console.error(e));renderPreservandoScroll(renderMarketing);}
+    else if(G.modulo==='ia'){resgatarLeadsIaSemRespostaMk(G.ia.leads).catch(e=>console.error(e));renderPreservandoScroll(()=>renderIA(document.getElementById('cnt')));}
+    else if(G.modulo==='relacionamento'){if(_relRedesenhar)_relRedesenhar();}
+    else if(G.modulo==='geral'&&G.geral.view==='milena'&&!(document.activeElement&&document.activeElement.type==='date'))renderPreservandoScroll(renderGeral);
+  },primeira?0:400);
 }
+function pararLeadsHub(){
+  if(_leadsHubUnsub){try{_leadsHubUnsub();}catch(e){}}
+  _leadsHubUnsub=null;_mkLeadsUnsub=null;_leadsHubPronto=null;
+}
+function iniciarAutoRefreshMk(){assinarLeads();}
+function pararAutoRefreshMk(){} // 06/12/2026: o listener unico fica ligado entre as telas (religar = reler tudo)
 
 function renderMarketing(){
   if(G.modulo!=='marketing')return;
@@ -1746,7 +1766,7 @@ async function initGeral(){
   document.getElementById('cnt').innerHTML='<div class="full-load"><i class="ti ti-loader-2"></i> Carregando...</div>';
   if(fbOk()){
     try{
-      if(!G.mk.leads.length)G.mk.leads=await fbListLeads();
+      if(!G.mk.leads.length)await assinarLeads();
       if(!G.rel.clientes.length)G.rel.clientes=await fbList('clientes_rel');
       if(!G.rel.nps.length)G.rel.nps=await fbList('nps_rel');
       if(!G.rel.indicacoes.length)G.rel.indicacoes=await fbList('indicacoes_rel');
@@ -2034,11 +2054,13 @@ function milenaDetalhe(k,ini,fim,quadro){
 }
 window.milenaDetalhe=milenaDetalhe;
 function milenaAgendarAtualizacao(){
+  // 06/12/2026: a TV passa a ser atualizada pelos listeners (so cobra o que muda); o timer so redesenha, sem ler nada.
+  if(fbOk()){assinarLeads();iniciarTempoRealRel();}
   if(G.geral._milenaTimer)return;
   G.geral._milenaTimer=setInterval(async()=>{
     if(G.modulo!=='geral'||G.geral.view!=='milena'){clearInterval(G.geral._milenaTimer);G.geral._milenaTimer=null;return;}
     if(document.activeElement&&document.activeElement.type==='date')return;
-    try{if(fbOk()){G.mk.leads=await fbListLeads();G.rel.clientes=await fbList('clientes_rel');G.rel.nps=await fbList('nps_rel');G.rel.indicacoes=await fbList('indicacoes_rel');}}catch(e){console.warn('painel Milena',e);}
+    try{if(fbOk()){assinarLeads();iniciarTempoRealRel();}}catch(e){console.warn('painel Milena',e);}
     if(G.modulo==='geral'&&G.geral.view==='milena')renderGeral();
   },5*60*1000);
 }
@@ -5862,23 +5884,25 @@ const REL_PAINEL_ITENS=[
   ['estetica','🧽','Estética','#00838f',4],
 ];
 const REL_META_VISITAS=15;
-let _relTempoReal=null;
+let _relTempoReal=null,_relRedesenhar=null;
+function pararTempoRealRel(){if(_relTempoReal){_relTempoReal.forEach(u=>{try{u();}catch(e){}});_relTempoReal=null;}}
 function iniciarTempoRealRel(){
   if(_relTempoReal||G.mk.modoDemo||typeof fbOk!=='function'||!fbOk())return;
   _relTempoReal=[];
-  const redesenhar=()=>{clearTimeout(G.rel._rtT);G.rel._rtT=setTimeout(()=>{if(G.modulo==='relacionamento'&&G.rel.view==='dashboard'&&!document.querySelector('.ov:not(.hidden)'))renderRelacionamento();},400);};
+  const redesenhar=()=>{clearTimeout(G.rel._rtT);G.rel._rtT=setTimeout(()=>{if(G.modulo==='relacionamento'&&G.rel.view==='dashboard'&&!document.querySelector('.ov:not(.hidden)'))renderRelacionamento();else if(G.modulo==='geral'&&G.geral.view==='milena'&&!(document.activeElement&&document.activeElement.type==='date'))renderPreservandoScroll(renderGeral);},400);};
+  _relRedesenhar=redesenhar;
   [['clientes_rel','clientes'],['nps_rel','nps'],['indicacoes_rel','indicacoes']].forEach(([col,campo])=>{
     _relTempoReal.push(db.collection(col).onSnapshot(snap=>{G.rel[campo]=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));redesenhar();},e=>console.warn('tempo real '+col,e)));
   });
   // compras/recompras vem dos leads: se o Marketing nao estiver ouvindo, ouve aqui
-  if(!_mkLeadsUnsub){_relTempoReal.push(db.collection('leads').onSnapshot(snap=>{if(_mkLeadsUnsub)return;const ls=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));ls.forEach(normalizarOrigemLead);G.mk.leads=ls;redesenhar();},e=>console.warn('tempo real leads',e)));}
+  assinarLeads(); // 06/12/2026: usa o listener unico de leads (antes abria um segundo listener da colecao inteira)
 }
 function renderPainelRel(cnt){
   cnt.style.cssText='flex:1;overflow-y:auto;padding:20px';
   if(!G.mk.leads.length&&typeof fbOk==='function'&&fbOk()&&!G.rel._painelCarregando){
     G.rel._painelCarregando=true;
     cnt.innerHTML='<div class="full-load"><i class="ti ti-loader-2"></i> Carregando...</div>';
-    fbListLeads().then(l=>{G.mk.leads=l;}).catch(e=>console.warn('painel rel',e)).finally(()=>{G.rel._painelCarregando=false;if(G.rel.view==='dashboard')renderRelacionamento();});
+    assinarLeads().catch(e=>console.warn('painel rel',e)).finally(()=>{G.rel._painelCarregando=false;if(G.rel.view==='dashboard')renderRelacionamento();});
     return;
   }
   iniciarTempoRealRel(); // 01/12/2026: painel atualiza sozinho quando alguem cadastra (NPS, visita, indicacao, cliente)
@@ -6348,7 +6372,7 @@ async function confirmarSucessoRel(id,tipo){
   else{origem=selO?selO.value:'';if(!origem){toast('Escolha o canal de origem','red');return;}}
   fecharModal('ov-sucesso-rel');
   try{
-    if(!G.mk.leads.length&&!G.mk.modoDemo)G.mk.leads=await fbListLeads();
+    if(!G.mk.leads.length&&!G.mk.modoDemo)await assinarLeads();
     // Ja existe lead em aberto com esse telefone? Pergunta antes de duplicar.
     const tel8=(c.clienteTel||'').replace(/\D/g,'').slice(-8);
     const ABERTAS=['ia','atendimento','encantamento','negociacao','agendamento','visita'];
@@ -7490,26 +7514,12 @@ function iaLeadsFiltrados(){
   return ls.sort((a,b)=>(b.id||'').localeCompare(a.id||''));
 }
 async function initIA(){
-  try{G.ia.leads=await fbListLeads();}catch(e){console.error(e);toast('Erro ao carregar dados da IA.','red');}
+  try{await assinarLeads();G.ia.leads=G.mk.leads.map(l=>({...l}));}catch(e){console.error(e);toast('Erro ao carregar dados da IA.','red');}
   renderIA(document.getElementById('cnt'));
   iniciarTimerIA();
 }
-let _iaLeadsUnsub=null;
-function iniciarTimerIA(){
-  if(_iaLeadsUnsub){_iaLeadsUnsub();_iaLeadsUnsub=null;}
-  // Mesma troca de polling por onSnapshot do auto-refresh do Marketing (ver
-  // comentario la) - achado pela Marcela na auditoria de custo do Firebase,
-  // 14/09 e 18/09/2026.
-  _iaLeadsUnsub=db.collection('leads').onSnapshot(snap=>{
-    if(G.modulo!=='ia'){pararTimerIA();return;}
-    if(document.activeElement&&document.activeElement.id==='ia-busca')return;
-    G.ia.leads=snap.docs.map(d=>({...d.data(),_docName:d.ref.path}));
-    G.ia.leads.forEach(normalizarOrigemLead);
-    resgatarLeadsIaSemRespostaMk(G.ia.leads).catch(e=>console.error(e));
-    renderPreservandoScroll(()=>renderIA(document.getElementById('cnt')));
-  },e=>console.error('Erro no listener de leads (IA):',e));
-}
-function pararTimerIA(){if(_iaLeadsUnsub){_iaLeadsUnsub();_iaLeadsUnsub=null;}}
+function iniciarTimerIA(){assinarLeads();} // 06/12/2026: usa o listener unico de leads
+function pararTimerIA(){}
 // Correcao de um raciocinio incompleto do comentario la em cima (linha do
 // iniciarAutoRefreshMk): um onSnapshot "parado de renderizar" NAO e' um
 // onSnapshot parado de cobrar - ele continua vivo e cobra 1 leitura por
@@ -7522,20 +7532,22 @@ function pararTimerIA(){if(_iaLeadsUnsub){_iaLeadsUnsub();_iaLeadsUnsub=null;}}
 // minutos sem nenhuma interacao do usuario, e retoma (1 leitura cheia +
 // volta a escutar) assim que a pessoa mexer na tela de novo - zero
 // diferenca de comportamento enquanto a tela estiver em uso ativo.
-const IDLE_LIMITE_MS=15*60*1000;
+const IDLE_LIMITE_MS=2*60*60*1000; // 06/12/2026: 15 min -> 2h (cada retomada rele a colecao inteira)
 let _idleUltimaAtividade=Date.now();
-let _mkPausadoPorIdle=false,_iaPausadoPorIdle=false;
+let _leadsPausadoPorIdle=false;
 ['mousemove','keydown','click','scroll','touchstart'].forEach(ev=>{
   document.addEventListener(ev,()=>{
     _idleUltimaAtividade=Date.now();
-    if(_mkPausadoPorIdle&&G.modulo==='marketing'){_mkPausadoPorIdle=false;iniciarAutoRefreshMk();}
-    if(_iaPausadoPorIdle&&G.modulo==='ia'){_iaPausadoPorIdle=false;iniciarTimerIA();}
+    if(_leadsPausadoPorIdle&&G.user){
+      _leadsPausadoPorIdle=false;assinarLeads();
+      if(G.modulo==='relacionamento'||(G.modulo==='geral'&&G.geral.view==='milena'))iniciarTempoRealRel();
+    }
   },{passive:true});
 });
 setInterval(()=>{
-  if(Date.now()-_idleUltimaAtividade<IDLE_LIMITE_MS)return;
-  if(_mkLeadsUnsub&&G.modulo==='marketing'){pararAutoRefreshMk();_mkPausadoPorIdle=true;}
-  if(_iaLeadsUnsub&&G.modulo==='ia'){pararTimerIA();_iaPausadoPorIdle=true;}
+  if(!_leadsHubUnsub||Date.now()-_idleUltimaAtividade<IDLE_LIMITE_MS)return;
+  if(G.modulo==='geral'&&G.geral.view==='milena')return; // TV da Milena fica sempre ao vivo
+  pararLeadsHub();pararTempoRealRel();_leadsPausadoPorIdle=true;
 },60*1000);
 function iaBadgeStatus(st){
   if(st==='ia')return '<span class="badge" style="background:var(--bluel);color:var(--blue)">NA IA</span>';
@@ -7716,8 +7728,7 @@ garantirRootDOM();
 }
 function desmontarRTCarCRM(){
   pararTimerCRM();
-  pararAutoRefreshMk();
-  pararTimerIA();
+  pararLeadsHub();pararTempoRealRel();_leadsPausadoPorIdle=false;
   document.removeEventListener('keydown',handleKeydownRTCarCRM);
   _rtcarCrmMontado=false;
   const root=document.getElementById('rtcar-crm-root');
