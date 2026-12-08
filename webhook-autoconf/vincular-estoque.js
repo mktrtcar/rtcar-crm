@@ -192,9 +192,14 @@ async function aplicarSistemaNoSite(placa,depois){
     // Veiculo novo: comeca visivel, sem foto (site mostra "Em preparacao"
     // sozinho), nenhum campo travado ainda.
     dados.oculto=false;
-    dados.fotos=[];
     dados.opcionais=[];
-    dados.fotosBloqueadas=false;
+    // 08/12/2026: fotos que ja subiram pelo SUBIR FOTOS da etapa Fotos do sistema
+    // (fotos_estoque/{placa}, ver fotos-estoque.js) entram junto com o carro.
+    const fe=await db.collection('fotos_estoque').doc(placa).get();
+    const fotosSistema=fe.exists?(fe.data().fotos||[]).map(x=>typeof x==='string'?x:x&&x.url).filter(Boolean):[];
+    dados.fotos=fotosSistema;
+    dados.fotosBloqueadas=fotosSistema.length>0;
+    if(fotosSistema.length)dados.fotosDoSistema=true;
     // (26/11/2026: carro novo entra com o preco do sistema - R$ 1 continua "Consulte o preço")
   }
   if(!existente||mudou(existente,dados)){
