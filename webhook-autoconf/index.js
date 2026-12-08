@@ -284,3 +284,4 @@ Object.assign(exports,require('./napista'));
 Object.assign(exports,require('./conferencia-vendas'));
 Object.assign(exports,require('./eva-vigia'));
 Object.assign(exports,require('./fotos-estoque'));
+Object.assign(exports,require('./importar-fotos-site'));

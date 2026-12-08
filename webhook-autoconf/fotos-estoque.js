@@ -34,6 +34,8 @@ exports.fotosEstoqueParaSite=onDocumentWritten({region:'southamerica-east1',docu
   const depois=event.data?.after?.exists?event.data.after.data():null;
   if(!depois)return;
   const antes=event.data?.before?.exists?event.data.before.data():null;
+  // Importacao unica do site (importar-fotos-site.js): as fotos do site ja sao essas - nao regrava o site.
+  if(!antes&&depois.importadoDoSite)return;
   const urls=urlsDe(depois),urlsAntes=urlsDe(antes);
   if(!urls.length&&!urlsAntes.length)return;
   if(JSON.stringify(urls)===JSON.stringify(urlsAntes)&&antes)return;
