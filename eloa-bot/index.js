@@ -1117,6 +1117,10 @@ async function cicloPoll() {
    responderComIA já cuida desses) nem em quem já recebeu os 4 steps. */
 async function getLeadsParaFollowUp() {
   if (!podeMandarFollowUpAgora()) return []; // de noite nao manda: espera as 8h
+  // 08/12/2026 (Aline): com a loja aberta quem segue e' o vendedor (2h sem
+  // resposta -> vendedor liga, ver getLeadsParaResgatarSemResposta). As
+  // tentativas da Eva ficam so' pra quando a loja esta' fechada.
+  if (lojaAberta()) return [];
   const leads = await fbList('leads');
   const agora = Date.now();
   return leads.filter((l) => {
@@ -1144,12 +1148,12 @@ async function getLeadsParaResgatarSemResposta() {
     if (!l.eloaEnviadoEm || l.eloaEnviadoEm === 'NUMERO_INVALIDO' || l.eloaEnviadoEm === 'NUMERO_INVALIDO_CONFIRMADO') return false;
     const conversa = l.conversaEloa || [];
     if (!conversa.length || conversa[conversa.length - 1].role !== 'model') return false;
-    // 29/11/2026: so depois das 3 tentativas e 2h desde a ultima mensagem da
-    // Eva, com a loja aberta (antes: Resgate 4h depois do primeiro contato)
-    if ((l.followUpStep || 0) < FOLLOWUP_STEPS.length) return false;
-    const horasDesdeInicio = (agora - new Date(l.eloaEnviadoEm).getTime()) / 3600000;
+    // 08/12/2026 (Aline): 2h sem resposta desde a ultima mensagem da Eva, com
+    // a loja aberta -> vendedor no MESMO dia (antes: 3 tentativas ao longo de
+    // ~8h e vendedor so' no dia seguinte). Lead que chega com a loja fechada
+    // continua recebendo as tentativas da Eva e vai pro vendedor quando abrir.
     const horasDesdeUltima = (agora - new Date(l.ultimaMensagemEm || l.eloaEnviadoEm).getTime()) / 3600000;
-    return horasDesdeInicio >= RESGATE_TIMEOUT_HORAS && horasDesdeUltima >= RESGATE_HORAS_APOS_ULTIMA;
+    return horasDesdeUltima >= RESGATE_HORAS_APOS_ULTIMA;
   });
 }
 
@@ -1196,7 +1200,8 @@ async function resgatarLeadSemResposta(lead) {
   }
   const captador = await atribuirVendedorRodizio();
   const agora = new Date().toISOString();
-  const motivo = `Cliente não respondeu às ${FOLLOWUP_STEPS.length + 1} mensagens da Eva${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — passado pro vendedor ${captador} tentar uma LIGAÇÃO.`;
+  const qtdMsgsEva = (lead.conversaEloa || []).filter((m) => m.role === 'model').length || 1;
+  const motivo = `Cliente não respondeu ${qtdMsgsEva === 1 ? 'à mensagem' : `às ${qtdMsgsEva} mensagens`} da Eva${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — passado pro vendedor ${captador} tentar uma LIGAÇÃO.`;
   const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'green', acao: '📞 Não respondeu a Eva — enviado pro vendedor ligar', obs: motivo, by: 'Eva' }];
   // notificacaoVendedorEm ja' preenchido: o aviso e' este aqui (nao o generico de "novo lead")
   await fbUpdate('leads', lead.id, { st: 'atendimento', captador, atendimento_at: agora, atendimento_end: '', naoRespondeuEva: true, naoRespondeuEvaEm: agora, nuncaRespondeu: !respondeuAlgo, notificacaoVendedorEm: agora, historico });
@@ -1207,7 +1212,7 @@ async function resgatarLeadSemResposta(lead) {
 async function avisarVendedorLigar(lead, respondeuAlgo) {
   const texto = `📞📞 CLIENTE NÃO RESPONDEU A IA — TENTE UMA LIGAÇÃO 📞📞
 
-A Eva mandou ${FOLLOWUP_STEPS.length + 1} mensagens e o cliente ${respondeuAlgo ? 'parou de responder' : 'não respondeu nenhuma'}. Muitos clientes não respondem mensagem mas atendem ligação. Ligue agora e registre no CRM se ele atendeu.
+A Eva mandou ${Math.max(1, (lead.conversaEloa || []).filter((m) => m.role === 'model').length)} mensagem(ns) e o cliente ${respondeuAlgo ? 'parou de responder' : 'não respondeu nenhuma'}. Muitos clientes não respondem mensagem mas atendem ligação. Ligue agora e registre no CRM se ele atendeu.
 
 👤 Cliente: ${lead.clienteNome || '-'}
 📱 Telefone: ${lead.clienteTel || '-'}
@@ -1303,12 +1308,93 @@ async function enviarFollowUp(lead) {
   }
 }
 
+/* 08/12/2026 (Aline): "se um vendedor nao chamar em 2 horas passa pra outro".
+   Lead do rodizio (Janderson/Maicon/Victor) que esta' em Atendimento e o
+   vendedor nao registrou NADA no CRM (abrir o WhatsApp do cliente, registrar
+   contato, mudar de etapa...) em 2h de LOJA ABERTA desde que foi avisado
+   (notificacaoVendedorEm) -> passa pro proximo do rodizio que ainda nao teve
+   esse lead. Lead avisado de noite: o relogio so' corre a partir das 8h.
+   Se todos os vendedores ativos ja' tiveram o lead, fica com o ultimo e so'
+   avisa a Aline. Vale so' pra lead avisado depois que a regra entrou no ar
+   (REPASSE_DESDE), pra nao mexer no que ja' estava com os vendedores. */
+const REPASSE_HORAS = 2;
+const REPASSE_DESDE = process.env.ELOA_REPASSE_DESDE || new Date().toISOString(); // = hora que a Eva ligou com esta versao
+function minutosLojaAberta(desdeISO, ate = new Date()) {
+  let t = new Date(desdeISO).getTime(); const fim = ate.getTime(); let min = 0;
+  if (!(t < fim)) return 0;
+  const PASSO = 5 * 60000;
+  while (t < fim) { const prox = Math.min(Math.floor(t / PASSO) * PASSO + PASSO, fim); /* passos alinhados de 5 em 5 min */ if (lojaAberta(new Date(t))) min += (prox - t) / 60000; t = prox; }
+  return min;
+}
+function dtHistParaDate(dt) {
+  const m = /(\d\d)\/(\d\d)\/(\d{4}) (\d\d):(\d\d)/.exec(dt || '');
+  return m ? new Date(`${m[3]}-${m[2]}-${m[1]}T${m[4]}:${m[5]}:00-03:00`) : null;
+}
+function vendedorAgiuDesde(lead, desdeISO) {
+  const desde = new Date(desdeISO).getTime() - 60000; // historico tem precisao de minuto
+  return (lead.historico || []).some((h) => {
+    if (h.by !== lead.captador) return false;
+    const d = dtHistParaDate(h.dt);
+    return d && d.getTime() >= desde;
+  });
+}
+async function getLeadsParaRepassar() {
+  if (!lojaAberta()) return [];
+  const leads = (await fbList('leads')).filter((l) => l.st === 'atendimento'); // usa o cache compartilhado do ciclo
+  return leads.filter((l) => {
+    if (!RODIZIO_VENDEDORES.includes(l.captador) || !l.notificacaoVendedorEm || l.origem === 'Teste') return false;
+    if (l.repasseEncerrado) return false;
+    if (l.notificacaoVendedorEm < REPASSE_DESDE) return false;
+    if (vendedorAgiuDesde(l, l.notificacaoVendedorEm)) return false;
+    return minutosLojaAberta(l.notificacaoVendedorEm) >= REPASSE_HORAS * 60;
+  }).slice(0, MAX_SAUDACOES_POR_CICLO);
+}
+async function mandarWhatsAppPessoa(nome, texto) {
+  const cru = nome === 'Aline' ? WHATSAPP_ALINE : WHATSAPP_VENDEDORES[nome];
+  if (!cru) return false;
+  let jid = cru;
+  try { const c = await consultarWhatsAppVendedor(cru); if (c?.[0]?.exists) jid = c[0].jid; } catch (e) { /* manda pro numero cru mesmo */ }
+  try { await sock.sendMessage(jid, { text: texto }); return true; } catch (e) { console.error(`Erro ao mandar WhatsApp pra ${nome}:`, e.message); return false; }
+}
+async function repassarLead(lead) {
+  const jaTiveram = new Set([...(lead.repasses || []).map((r) => r.de), lead.captador]);
+  const doc = await fbGet('leads_config', 'rodizio').catch(() => null);
+  const ativos = RODIZIO_VENDEDORES.filter((n) => !doc || doc.ativos?.[n] !== false);
+  const candidatos = ativos.filter((n) => !jaTiveram.has(n));
+  const resumo = `👤 Cliente: ${lead.clienteNome || '-'}\n📱 Telefone: ${lead.clienteTel || '-'}\n🚗 Carro: ${lead.veiculo || '-'}\n📍 Origem: ${lead.origem || '-'}\n🆔 ${lead.id}`;
+  if (!candidatos.length) {
+    const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'red', acao: '⏰ Sem contato em 2h — todos os vendedores já tiveram este lead', obs: `Fica com ${lead.captador}. Aline avisada.`, by: 'Eva' }];
+    await fbUpdate('leads', lead.id, { repasseEncerrado: true, historico });
+    await mandarWhatsAppPessoa('Aline', `⏰ LEAD SEM CONTATO — já passou por todos os vendedores e ninguém registrou contato no CRM. Ficou com ${lead.captador}.\n\n${resumo}`);
+    return;
+  }
+  // proximo da fila do rodizio entre quem ainda nao teve o lead (nao mexe no idx do rodizio)
+  const idx = (doc && doc.idx) || 0;
+  let novo = candidatos[0];
+  for (let i = 0; i < ativos.length; i++) { const n = ativos[(idx + i) % ativos.length]; if (candidatos.includes(n)) { novo = n; break; } }
+  const agora = new Date().toISOString();
+  const anterior = lead.captador;
+  const repasses = [...(lead.repasses || []), { de: anterior, para: novo, em: agora }];
+  const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'red', acao: `🔁 Repassado de ${anterior} para ${novo}`, obs: `${anterior} não registrou contato com o cliente em ${REPASSE_HORAS}h de loja aberta.`, by: 'Eva' }];
+  await fbUpdate('leads', lead.id, { captador: novo, notificacaoVendedorEm: agora, repasses, historico });
+  console.log(`🔁 ${lead.id} repassado de ${anterior} para ${novo} (sem contato em ${REPASSE_HORAS}h).`);
+  await mandarWhatsAppPessoa(novo, `🔁 LEAD REPASSADO PRA VOCÊ — CHAME AGORA\n\n${anterior} não chamou este cliente em ${REPASSE_HORAS}h, então ele passou pra você. Abra o WhatsApp do cliente pelo CRM (assim fica registrado).\n\n${resumo}`);
+  await mandarWhatsAppPessoa(anterior, `⏰ O lead ${lead.id} (${lead.clienteNome || '-'}) passou para ${novo}: não teve contato registrado no CRM em ${REPASSE_HORAS}h.`);
+  await mandarWhatsAppPessoa('Aline', `(cópia) 🔁 ${lead.id} repassado de ${anterior} para ${novo} — sem contato em ${REPASSE_HORAS}h.\n\n${resumo}`);
+}
+
 async function cicloFollowUp() {
   try {
     const pendentes = await getLeadsParaFollowUp();
     for (const lead of pendentes) await enviarFollowUp(lead);
   } catch (e) {
     console.error('Erro no ciclo de follow-up:', e.message);
+  }
+  try {
+    const paraRepassar = await getLeadsParaRepassar();
+    for (const lead of paraRepassar) await repassarLead(lead);
+  } catch (e) {
+    console.error('Erro no ciclo de repasse de leads sem contato:', e.message);
   }
   setTimeout(cicloFollowUp, INTERVALO_FOLLOWUP_MS);
 }

@@ -282,3 +282,4 @@ Object.assign(exports,require('./whatsapp'));
 Object.assign(exports,require('./olx'));
 Object.assign(exports,require('./napista'));
 Object.assign(exports,require('./conferencia-vendas'));
+Object.assign(exports,require('./eva-vigia'));
