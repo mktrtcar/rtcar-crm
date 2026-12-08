@@ -423,15 +423,35 @@ function marcasDisponiveis(){
 // cambio, categoria) - e "moto"/"motos" acha as motos mesmo sem a palavra
 // aparecer no nome do veiculo (pedido da Aline, 07/09/2026).
 function precoNum(v){ return precoDefinido(v); }
+// 08/12/2026 (Aline): os carros que vem do sistema nao trazem "categoria", entao "moto" nao achava nada.
+// Agora reconhece moto pela marca (so' de moto), pelo endereco antigo do anuncio (/motos/) ou por modelos de moto
+// conhecidos de marcas que fazem carro e moto (Honda, BMW, Suzuki...).
+const MARCAS_MOTO=/^(harley|harley[- ]davidson|ducati|yamaha|kawasaki|triumph|ktm|royal enfield|dafra|shineray|haojue|bajaj|mv agusta|aprilia|husqvarna|indian|benelli|kasinski|sundown|traxx|zontes|cfmoto|cf moto|voltz)$/i;
+const MODELOS_MOTO=/\b(cg|cb|cbr|cb ?\d{3,4}|xre|nxr|bros|biz|pop|pcx|sh ?\d{3}|adv|elite|lead|nc ?750|africa twin|hornet|xj6|mt[- ]?0?\d{1,2}|fazer|factor|crosser|lander|tenere|nmax|xmax|neo|fluo|r ?1250 ?gs|gs ?\d{3,4}|f ?\d{3} ?gs|g ?310|s ?1000 ?rr|r ?18|r ?ninet|k ?1600|c ?400|burgman|v-?strom|gsx|hayabusa|intruder|yes|z ?\d{3,4}|ninja|versys|vulcan|er-?6|scrambler|monster|panigale|multistrada|diavel|fat ?boy|sportster|softail|street ?glide|road ?king|iron ?883|xr ?1200)\b/i;
+function ehMoto(v){
+  if(v.categoria==='moto') return true;
+  if(MARCAS_MOTO.test(String(v.marca||'').trim())) return true;
+  if(/\/motos\//i.test(String(v.fotosAutoconfPagina||v.url||''))) return true;
+  if(/^(honda|bmw|suzuki|yamaha)$/i.test(String(v.marca||'').trim()) && MODELOS_MOTO.test(`${v.modelo||''} ${v.versao||''}`)) return true;
+  return false;
+}
+const _semAcento=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
 
 function veiculosFiltrados(){
   let lista = ESTOQUE.filter(v=>{
     if(filtroMarca && v.marca!==filtroMarca) return false;
     if(filtroBusca){
-      const b = filtroBusca.toLowerCase().trim();
-      const categoriaNome = v.categoria==='moto' ? 'moto motos motocicleta' : 'carro carros';
-      const alvo = `${v.marca} ${v.modelo} ${v.versao} ${v.cor||''} ${v.cambio||''} ${categoriaNome}`.toLowerCase();
-      if(!alvo.includes(b)) return false;
+      const b = _semAcento(filtroBusca).trim();
+      const categoriaNome = ehMoto(v) ? 'moto motos motocicleta motocicletas' : 'carro carros automovel automoveis';
+      const alvo = _semAcento(`${v.marca} ${v.modelo} ${v.versao} ${v.cor||''} ${v.cambio||''} ${categoriaNome}`);
+      // cada palavra digitada precisa aparecer (ex.: "moto harley", "civic automatico").
+      // "moto/motos/motocicleta" e "carro/carros" filtram pelo TIPO (senao "moto" achava "Kia Motors").
+      const ok = b.split(/\s+/).filter(Boolean).every(p=>{
+        if(/^moto(s|cicletas?)?$/.test(p)) return ehMoto(v);
+        if(/^(carros?|automove(l|is))$/.test(p)) return !ehMoto(v);
+        return alvo.includes(p);
+      });
+      if(!ok) return false;
     }
     if(filtroCambio && v.cambio!==filtroCambio) return false;
     if(filtroCombustivel && (v.combustivel==='Gasolina e Elétrico'?'Híbrido':v.combustivel)!==filtroCombustivel) return false;
