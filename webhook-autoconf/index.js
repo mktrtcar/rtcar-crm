@@ -285,3 +285,4 @@ Object.assign(exports,require('./conferencia-vendas'));
 Object.assign(exports,require('./eva-vigia'));
 Object.assign(exports,require('./fotos-estoque'));
 Object.assign(exports,require('./importar-fotos-site'));
+Object.assign(exports,require('./site-contato')); // formularios do site publico (08/12/2026)

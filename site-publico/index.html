@@ -259,6 +259,29 @@ footer .f-social{margin-top:16px;display:flex;justify-content:center;gap:14px}
 footer .f-social a{width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.06);display:flex;align-items:center;justify-content:center;font-size:16px;transition:background .15s}
 footer .f-social a:hover{background:var(--redl);color:var(--red2)}
 footer .f-copy{margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,255,255,.08);font-size:11px;color:#645f5a}
+/* FORMULARIOS (08/12/2026) */
+.fm-fundo{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:200;display:flex;align-items:center;justify-content:center;padding:16px}
+.fm-caixa{background:#fff;color:#1a1814;border-radius:16px;max-width:420px;width:100%;padding:26px 24px;position:relative;box-shadow:0 20px 60px rgba(0,0,0,.4);max-height:92vh;overflow:auto}
+.fm-caixa h3{font-size:22px;font-weight:800;margin-bottom:6px}
+.fm-caixa p.sub{font-size:13.5px;color:#5f5a55;margin-bottom:18px}
+.fm-x{position:absolute;top:10px;right:14px;background:none;border:none;font-size:26px;cursor:pointer;color:#8a8580}
+.fm-campo{margin-bottom:12px}
+.fm-campo label{display:block;font-size:12px;font-weight:700;color:#5f5a55;margin-bottom:4px;text-transform:uppercase;letter-spacing:.4px}
+.fm-campo input{width:100%;padding:11px 12px;border:1.5px solid #d6d1cb;border-radius:9px;font-size:15px;font-family:inherit;color:#1a1814;background:#fff}
+.fm-campo input:focus{outline:none;border-color:#e8452a}
+.fm-linha{display:flex;gap:10px}.fm-linha .fm-campo{flex:1}
+.fm-hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.fm-enviar{width:100%;padding:14px;border:none;border-radius:10px;background:#e8452a;color:#fff;font-size:16px;font-weight:800;cursor:pointer;margin-top:6px;letter-spacing:.3px}
+.fm-enviar:disabled{opacity:.6;cursor:wait}
+.fm-erro{color:#c0261b;font-size:13px;margin-top:8px;min-height:16px}
+.fm-alt{text-align:center;font-size:13px;margin-top:14px;color:#5f5a55}.fm-alt a{color:#1eb85a;font-weight:700}
+.fm-ok{text-align:center;padding:10px 0}.fm-ok div{font-size:46px}.fm-ok h3{margin:8px 0}
+.chame-box{margin-top:16px;padding:16px;border:1px solid var(--bdr);border-radius:12px;background:rgba(255,255,255,.03)}
+.chame-box h4{font-size:14px;font-weight:800;margin-bottom:4px}
+.chame-box p{font-size:12.5px;color:var(--tx3);margin-bottom:10px}
+.chame-box input{width:100%;padding:10px 12px;border:1px solid var(--bdr);border-radius:8px;font-size:14px;font-family:inherit;margin-bottom:8px;background:transparent;color:inherit}
+.chame-box button{width:100%;padding:11px;border:none;border-radius:8px;background:#e8452a;color:#fff;font-weight:800;font-size:14px;cursor:pointer}
+.chame-box button:disabled{opacity:.6;cursor:wait}
 </style>
 </head>
 <body>
@@ -269,7 +292,7 @@ footer .f-copy{margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,25
     <a href="#/estoque" class="logo"><img src="logo.png" alt="RT Car"></a>
     <nav>
       <a href="#/estoque" class="navlink destaque">Veículos</a>
-      <a href="https://wa.me/554799938679?text=Ol%C3%A1!%20Quero%20avaliar%20meu%20carro%20para%20venda." target="_blank" class="navlink destaque">Venda seu carro</a>
+      <a href="#" onclick="event.preventDefault();abrirFormVenda()" class="navlink destaque">Venda seu carro</a>
       <a href="https://wa.me/554792812847?text=Ol%C3%A1!%20Vi%20no%20site%20da%20RT%20Car%20e%20quero%20simular%20um%20financiamento." target="_blank" class="navlink">Financie</a>
       <a href="#/sobre" class="navlink">Sobre</a>
       <a href="tel:+554733508667" class="navlink" style="opacity:.7">📞 (47) 3350-8667</a>
@@ -481,12 +504,86 @@ let DEPO_CARDS = [];
 let depoIndex = 0;
 let depoTimer = null;
 
+// ===== FORMULARIOS DO SITE (08/12/2026, Aline) =====
+// Gravam o contato direto no CRM pela funcao siteContato (webhook-autoconf/site-contato.js):
+// "Venda seu carro" -> lead Compra da Milena; "Prefere que a gente te chame?" -> lead com o carro, Eva chama.
+const FORM_URL='https://southamerica-east1-rtcarprograma.cloudfunctions.net/siteContato';
+const WHATS_VENDA='554799938679';
+(function(){ try{ const q=new URLSearchParams(location.search); const u=['utm_source','utm_medium','utm_campaign'].map(k=>q.get(k)).filter(Boolean).join(' / ');
+  if(u) sessionStorage.setItem('rt_utm',u); else if(!sessionStorage.getItem('rt_utm')&&document.referrer&&!document.referrer.includes(location.host)) sessionStorage.setItem('rt_utm','veio de '+new URL(document.referrer).hostname);
+}catch(e){} })();
+function ehCardVenda(c){ return /venda/i.test(c.titulo||'')||String(c.numero||'')===WHATS_VENDA; }
+function _fmMascTel(el){ const d=el.value.replace(/\D/g,'').slice(0,11); el.value=d.length>6?`(${d.slice(0,2)}) ${d.slice(2,d.length-4)}-${d.slice(-4)}`:(d.length>2?`(${d.slice(0,2)}) ${d.slice(2)}`:d); }
+async function _fmEnviar(dados){
+  dados.utm=sessionStorage.getItem('rt_utm')||''; dados.pagina=location.href;
+  const r=await fetch(FORM_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});
+  if(!r.ok) throw new Error('falha '+r.status);
+}
+function fecharForm(){ const e=document.getElementById('fm-fundo'); if(e) e.remove(); }
+function abrirFormVenda(){
+  fecharForm();
+  const d=document.createElement('div'); d.className='fm-fundo'; d.id='fm-fundo';
+  d.onclick=e=>{ if(e.target===d) fecharForm(); };
+  d.innerHTML=`<div class="fm-caixa">
+    <button class="fm-x" onclick="fecharForm()" title="Fechar">×</button>
+    <h3>Venda seu carro</h3>
+    <p class="sub">Preencha abaixo e a nossa equipe te chama no WhatsApp para avaliar o seu carro.</p>
+    <form onsubmit="event.preventDefault();enviarFormVenda(this)">
+      <div class="fm-campo"><label>Seu nome</label><input name="nome" required maxlength="80" autocomplete="name"></div>
+      <div class="fm-campo"><label>WhatsApp (com DDD)</label><input name="tel" required inputmode="tel" placeholder="(47) 99999-9999" oninput="_fmMascTel(this)" autocomplete="tel"></div>
+      <div class="fm-campo"><label>Carro (marca e modelo)</label><input name="carro" required maxlength="80" placeholder="Ex.: Honda Civic EXL"></div>
+      <div class="fm-linha">
+        <div class="fm-campo"><label>Ano</label><input name="ano" maxlength="9" inputmode="numeric" placeholder="2019"></div>
+        <div class="fm-campo"><label>KM</label><input name="km" maxlength="9" inputmode="numeric" placeholder="65.000"></div>
+      </div>
+      <div class="fm-hp"><input name="empresa" tabindex="-1" autocomplete="off"></div>
+      <button class="fm-enviar" type="submit">ENVIAR</button>
+      <div class="fm-erro"></div>
+    </form>
+    <div class="fm-alt">Prefere falar agora? <a href="https://wa.me/${WHATS_VENDA}?text=${encodeURIComponent('Olá! Quero avaliar meu carro para venda.')}" target="_blank">Chamar no WhatsApp</a></div>
+  </div>`;
+  document.body.appendChild(d);
+  setTimeout(()=>{ const i=d.querySelector('input[name=nome]'); if(i) i.focus(); },50);
+}
+async function enviarFormVenda(f){
+  const b=f.querySelector('button'), er=f.querySelector('.fm-erro'); er.textContent='';
+  const tel=f.tel.value.replace(/\D/g,'');
+  if(tel.length<10){ er.textContent='Confira o WhatsApp com DDD.'; return; }
+  b.disabled=true; b.textContent='ENVIANDO…';
+  try{
+    await _fmEnviar({tipo:'venda',nome:f.nome.value,tel,carro:f.carro.value,ano:f.ano.value,km:f.km.value,hp:f.empresa.value});
+    f.parentNode.innerHTML='<button class="fm-x" onclick="fecharForm()" title="Fechar">×</button><div class="fm-ok"><div>✅</div><h3>Recebemos!</h3><p class="sub">Em breve a nossa equipe te chama no WhatsApp para avaliar o seu carro.</p><button class="fm-enviar" onclick="fecharForm()">OK</button></div>';
+  }catch(e){ b.disabled=false; b.textContent='ENVIAR'; er.innerHTML='Não conseguimos enviar agora. <a href="https://wa.me/'+WHATS_VENDA+'" target="_blank" style="color:#1eb85a;font-weight:700">Chame no WhatsApp</a>.'; }
+}
+function chameBoxHtml(v){
+  const titulo=[v.marca,v.modelo,v.versao,v.ano].filter(Boolean).join(' ');
+  return `<form class="chame-box" onsubmit="event.preventDefault();enviarChame(this)" data-titulo="${String(titulo).replace(/"/g,'&quot;')}">
+    <h4>Prefere que a gente te chame?</h4>
+    <p>Deixe seu nome e WhatsApp que a gente te chama sobre este carro.</p>
+    <input name="nome" required maxlength="80" placeholder="Seu nome" autocomplete="name">
+    <input name="tel" required inputmode="tel" placeholder="WhatsApp com DDD" oninput="_fmMascTel(this)" autocomplete="tel">
+    <div class="fm-hp"><input name="empresa" tabindex="-1" autocomplete="off"></div>
+    <button type="submit">ME CHAMEM</button>
+    <div class="fm-erro" style="color:#ff6b5a"></div>
+  </form>`;
+}
+async function enviarChame(f){
+  const b=f.querySelector('button'), er=f.querySelector('.fm-erro'); er.textContent='';
+  const tel=f.tel.value.replace(/\D/g,'');
+  if(tel.length<10){ er.textContent='Confira o WhatsApp com DDD.'; return; }
+  b.disabled=true; b.textContent='ENVIANDO…';
+  try{
+    await _fmEnviar({tipo:'interesse',nome:f.nome.value,tel,veiculoTitulo:f.dataset.titulo,hp:f.empresa.value});
+    f.innerHTML='<h4>✅ Recebemos!</h4><p style="margin:0">Em instantes a gente te chama no WhatsApp.</p>';
+  }catch(e){ b.disabled=false; b.textContent='ME CHAMEM'; er.textContent='Não conseguimos enviar agora. Use o botão do WhatsApp acima.'; }
+}
+
 function ctasHtml(){
   return `<div class="ctas">
     ${INFORMACOES.map(c=>`<div class="cta-card">
       <h3>${c.titulo}</h3>
       <p>${c.texto}</p>
-      <a class="cta-btn" href="https://wa.me/${c.numero||'554792812847'}?text=${encodeURIComponent(c.whatsapp||'')}" target="_blank">${c.botao}</a>
+      ${ehCardVenda(c)?`<a class="cta-btn" href="#" onclick="event.preventDefault();abrirFormVenda()">${c.botao}</a>`:`<a class="cta-btn" href="https://wa.me/${c.numero||'554792812847'}?text=${encodeURIComponent(c.whatsapp||'')}" target="_blank">${c.botao}</a>`}
     </div>`).join('')}
   </div>`;
 }
@@ -786,6 +883,7 @@ function renderDetalhe(id){
           </div>
           <div class="det-preco">${fmtPreco(v)}</div>
           <a class="btn-whats" href="https://wa.me/554792812847?text=${msgWhats}" target="_blank">💬 Chamar no WhatsApp</a>
+          ${chameBoxHtml(v)}
           <div class="det-trust">
             <div>✅ Veículo com procedência verificada</div>
             <div>🛡️ Garantia da loja incluída</div>
