@@ -175,6 +175,17 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
 .voltar:hover{color:var(--red)}
 .detalhe-layout{display:grid;grid-template-columns:1fr 380px;gap:28px;align-items:start}
 @media (max-width:900px){.detalhe-layout{grid-template-columns:1fr}}
+/* 08/12/2026 (Aline): no celular, nome + preco + WhatsApp + "Prefere que a gente te chame?" logo abaixo das fotos
+   (antes ficavam no fim da pagina, depois da ficha tecnica e da descricao, e ninguem via) */
+@media (max-width:900px){
+  .detalhe-layout{display:flex;flex-direction:column;gap:16px}
+  .detalhe-layout>div{display:contents}
+  .detalhe-layout>div>*{order:4}
+  .detalhe-layout .galeria-principal{order:1}
+  .detalhe-layout .galeria-thumbs{order:2}
+  .detalhe-layout .det-lateral{order:3;position:static!important}
+  .detalhe-layout .det-card{margin-top:0}
+}
 
 .galeria-principal{aspect-ratio:4/3;background:var(--bg3);border-radius:var(--r2);overflow:hidden;margin-bottom:12px;box-shadow:var(--shadow)}
 .galeria-principal img{width:100%;height:100%;object-fit:cover}
@@ -896,7 +907,7 @@ function renderDetalhe(id){
       </div>
 
       <div>
-        <div class="det-card" style="position:sticky;top:90px">
+        <div class="det-card det-lateral" style="position:sticky;top:90px">
           <div class="det-titulo">
             <h1>${v.marca} ${v.modelo}</h1>
             <h2>${v.versao||''}</h2>
