@@ -57,7 +57,7 @@ function itemXml(id,v){
     '</item>';
 }
 
-exports.catalogoMeta=onRequest({region:'southamerica-east1',memory:'256MiB'},async(req,res)=>{
+exports.catalogoMeta=onRequest({region:'southamerica-east1',memory:'256MiB',invoker:'public'},async(req,res)=>{
   try{
     const snap=await db.collection('site_veiculos').get();
     const itens=[];
