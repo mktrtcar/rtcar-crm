@@ -107,16 +107,29 @@ async function tecnicosPorPlaca(){
   const mapa={};
   const cfg=await db.collection('rtcar').doc('config').get();
   if(cfg.exists&&cfg.data().avModo==='colecao'){
-    const s=await db.collection('avaliacoes').select('veiculo.pl','veiculo.combustiveis','veiculo.propulsao','veiculo.portas','veiculo.cambio','veiculo.carroceria').get();
+    const s=await db.collection('avaliacoes').select('veiculo.pl','veiculo.combustiveis','veiculo.propulsao','veiculo.portas','veiculo.cambio','veiculo.carroceria','veiculo.opcionais').get();
     s.docs.forEach(d=>{ // ordem do id: a avaliacao mais nova da mesma placa fica por ultimo e vence
       const v=d.data().veiculo||{},p=placaCanon(v.pl);
       if(!p)return;
       const comb=Array.isArray(v.combustiveis)?v.combustiveis:(PROPULSAO_LEGADO[v.propulsao]||[]);
-      mapa[p]={avId:d.id,combustiveis:comb,portas:v.portas||'',cambio:v.cambio||'',carroceria:v.carroceria||''};
+      mapa[p]={avId:d.id,combustiveis:comb,portas:v.portas||'',cambio:v.cambio||'',carroceria:v.carroceria||'',opcionais:opcionaisDaAvaliacao(v.opcionais)};
     });
   }
   tecCache={em:Date.now(),mapa};
   return mapa;
+}
+// 09/12/2026 (Aline): opcionais marcados pelo Jean na etapa "Dados do Veiculo" da avaliacao
+// vao para o site (e dali para a folha de preco). Mesma lista/ordem do AV_OPCIONAIS do sistema (dev.html).
+const OPCIONAIS_AVALIACAO=[['ac','Ar-condicionado'],['airbag','Airbag'],['trio','Trio elétrico'],['dirhid','Direção hidráulica'],['direl','Direção elétrica'],
+  ['abs','Freios ABS'],['turbo','Turbo'],['blindado','Blindado'],['neblinaF','Farol de neblina'],['teto','Teto solar'],['tetoPan','Teto panorâmico'],
+  ['vidros','Vidros elétricos'],['travas','Travas elétricas'],['alarme','Alarme'],['cambioAut','Câmbio automático'],['desemb','Desembaçador traseiro'],
+  ['rodasLiga','Rodas de liga leve'],['couro','Bancos de couro'],['multimidia','Central multimídia'],['carplay','CarPlay / Android Auto'],['bluetooth','Bluetooth'],
+  ['cameraRe','Câmera de ré'],['sensorEst','Sensor de estacionamento'],['pilotoAut','Piloto automático'],['chavePres','Chave presencial'],['partidaBot','Partida por botão'],
+  ['arDigital','Ar-condicionado digital'],['volanteMult','Volante multifuncional'],['computador','Computador de bordo'],['farolLed','Farol de LED'],
+  ['bancoEl','Banco elétrico'],['tracao4x4','Tração 4x4'],['seteLug','7 lugares'],['carregInd','Carregador por indução']];
+function opcionaisDaAvaliacao(o){
+  if(!o||typeof o!=='object')return [];
+  return OPCIONAIS_AVALIACAO.filter(([k])=>o[k]===true).map(([,nome])=>nome);
 }
 // A avaliacao nova ja' nasce com Flex marcado: Flex junto com outro = o outro
 // foi o escolhido de verdade (ex.: Mercedes A200 "flex+gasolina" = Gasolina).
@@ -144,6 +157,12 @@ function dadosTecnicos(tec,depois,bloq,atual){
   if(camb&&!bloq.includes('cambio'))dados.cambio=camb;
   if(tec.portas&&!MARCAS_MOTO.test(String(depois.marca||''))&&!bloq.includes('portas'))dados.portas=Number(tec.portas)||'';
   if(tec.carroceria&&!bloq.includes('carroceria'))dados.carroceria=tec.carroceria;
+  // Opcionais: a avaliacao vence quando tem algum marcado. So' nao mexe se alguem editou
+  // os opcionais a mao no admin do site (trava 'opcionais' sem opcionaisFonte).
+  // Os copiados do Autoconf em 09/12/2026 (opcionaisFonte 'Autoconf...') sao trocados.
+  const opcAv=tec.opcionais||[];
+  const opcManual=bloq.includes('opcionais')&&!atual?.opcionaisFonte;
+  if(opcAv.length&&!opcManual){dados.opcionais=opcAv;dados.opcionaisFonte='avaliacao';}
   dados.combustiveisSistema=tec.combustiveis||[];
   dados.avaliacaoId=tec.avId;
   return dados;

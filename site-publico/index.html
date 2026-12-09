@@ -4,6 +4,13 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>RT Car — Carros usados e seminovos em Brusque</title>
+<!-- Google Ads (09/12/2026): o site antigo (Autoconf) tinha esta etiqueta e o
+     novo nao - sem ela o Google nao ve nenhum lead e as campanhas pioram. -->
+<script async src="https://www.googletagmanager.com/gtag/js?id=AW-10891415198"></script>
+<script>
+window.dataLayer=window.dataLayer||[];function gtag(){dataLayer.push(arguments);}
+gtag('js',new Date());gtag('config','AW-10891415198');gtag('config','G-TG4B73426C'); // GA4 - RT CAR (propriedade 312701305, mesma do site antigo)
+</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=DM+Serif+Display&display=swap" rel="stylesheet">
 <script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
@@ -549,7 +556,27 @@ async function _fmEnviar(dados){
   dados.utm=sessionStorage.getItem('rt_utm')||''; dados.pagina=location.href;
   const r=await fetch(FORM_URL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(dados)});
   if(!r.ok) throw new Error('falha '+r.status);
+  rtConversao('formulario');
 }
+/* Conversoes do Google Ads (09/12/2026), conta 903-992-876:
+   - WhatsApp: evento GA4 whatsapp_click -> conversao "Contato (GA4 whatsapp_click)"
+   - Ligacao:  evento GA4 phone_click    -> conversao "Lead telefonico (GA4 phone_click)"
+   - Formulario: conversao direta do Ads "Site novo - Formulario enviado" (+ GA4 generate_lead) */
+const ADS_FORM='AW-10891415198/jd6dCKfs78gdEJ6dt8ko';
+function rtConversao(tipo){
+  try{
+    if(typeof gtag!=='function')return;
+    const EV={whatsapp:'whatsapp_click',ligacao:'phone_click',formulario:'generate_lead'};
+    gtag('event',EV[tipo]||('rt_'+tipo),{pagina:location.hash||'#/'});
+    if(tipo==='formulario')gtag('event','conversion',{send_to:ADS_FORM,value:1.0,currency:'BRL'});
+  }catch(e){}
+}
+document.addEventListener('click',e=>{
+  const a=e.target.closest&&e.target.closest('a[href]'); if(!a)return;
+  const h=a.getAttribute('href')||'';
+  if(/wa\.me|api\.whatsapp|whatsapp\.com/i.test(h))rtConversao('whatsapp');
+  else if(/^tel:/i.test(h))rtConversao('ligacao');
+},true);
 function fecharForm(){ const e=document.getElementById('fm-fundo'); if(e) e.remove(); }
 function abrirFormVenda(){
   fecharForm();
@@ -839,7 +866,7 @@ async function adicionarOpcionalDetalhe(id){
   const bloqueados = new Set(v.camposBloqueados || []);
   bloqueados.add('opcionais');
   v.camposBloqueados = [...bloqueados];
-  await db.collection('site_veiculos').doc(id).set({ opcionais: v.opcionais, camposBloqueados: v.camposBloqueados }, { merge: true });
+  await db.collection('site_veiculos').doc(id).set({ opcionais: v.opcionais, opcionaisFonte: '', camposBloqueados: v.camposBloqueados }, { merge: true }); // opcionaisFonte vazio = editado a mao (a avaliacao nao sobrescreve)
   renderDetalhe(id);
 }
 async function removerOpcionalDetalhe(id, indice){
@@ -848,7 +875,7 @@ async function removerOpcionalDetalhe(id, indice){
   const bloqueados = new Set(v.camposBloqueados || []);
   bloqueados.add('opcionais');
   v.camposBloqueados = [...bloqueados];
-  await db.collection('site_veiculos').doc(id).set({ opcionais: v.opcionais, camposBloqueados: v.camposBloqueados }, { merge: true });
+  await db.collection('site_veiculos').doc(id).set({ opcionais: v.opcionais, opcionaisFonte: '', camposBloqueados: v.camposBloqueados }, { merge: true }); // opcionaisFonte vazio = editado a mao (a avaliacao nao sobrescreve)
   renderDetalhe(id);
 }
 

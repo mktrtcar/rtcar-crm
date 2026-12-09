@@ -76,6 +76,21 @@
           ]
         }
       ],
+      "redirects": [
+        { "source": "/estoque", "destination": "/", "type": 301 },
+        { "source": "/estoque/**", "destination": "/", "type": 301 },
+        { "source": "/carros", "destination": "/", "type": 301 },
+        { "source": "/carros/**", "destination": "/", "type": 301 },
+        { "source": "/veiculo/**", "destination": "/", "type": 301 },
+        { "source": "/veiculos/**", "destination": "/", "type": 301 },
+        { "source": "/seminovos/**", "destination": "/", "type": 301 },
+        { "source": "/amarok", "destination": "/", "type": 301 },
+        { "source": "/virtus", "destination": "/", "type": 301 },
+        { "source": "/financie", "destination": "/", "type": 301 },
+        { "source": "/venda-seu-carro", "destination": "/", "type": 301 },
+        { "source": "/sobre", "destination": "/#/sobre", "type": 301 },
+        { "source": "/termos", "destination": "/privacidade", "type": 301 }
+      ],
       "rewrites": [
         {
           "source": "/privacidade",
