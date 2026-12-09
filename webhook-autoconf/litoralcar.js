@@ -595,6 +595,9 @@ async function apagarFotosAntigas(bucket,docId,antigas,novas){
 const ehPaginaAutoconf=u=>/^https:\/\/(www\.)?rtcar\.com\.br\/(carros|motos)\//.test(String(u||''));
 
 exports.sitePuxarFotosAutoconf=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:540,memory:'512MiB'},async()=>{
+  // 09/12/2026 (Aline): a RT Car nao usa mais o Autoconf (rtcar.com.br ja' e' o nosso site desde 08/12
+  // e o Autoconf vai ser desligado). Fotos vem so' do sistema (fotos_estoque). Rotina desligada.
+  if(true)return;
   const bucket=admin.storage().bucket();
   const snap=await db.collection('site_veiculos').get();
   for(const d of snap.docs){
