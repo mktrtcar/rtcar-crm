@@ -286,3 +286,4 @@ Object.assign(exports,require('./eva-vigia'));
 Object.assign(exports,require('./fotos-estoque'));
 Object.assign(exports,require('./importar-fotos-site'));
 Object.assign(exports,require('./site-contato')); // formularios do site publico (08/12/2026)
+Object.assign(exports,require('./catalogo-meta')); // catalogo de carros do Meta (09/12/2026)

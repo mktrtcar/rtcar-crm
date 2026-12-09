@@ -95,6 +95,10 @@
         {
           "source": "/privacidade",
           "destination": "/privacidade.html"
+        },
+        {
+          "source": "/catalogo-meta.xml",
+          "function": { "functionId": "catalogoMeta", "region": "southamerica-east1" }
         }
       ]
     }
