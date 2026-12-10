@@ -312,9 +312,9 @@ footer .f-copy{margin-top:20px;padding-top:16px;border-top:1px solid rgba(255,25
 <div class="topbar">Horário de atendimento: Seg a Sex das <strong>08:00 às 19:00</strong> | Sáb das <strong>08:00 às 13:00</strong></div>
 <header>
   <div class="header-top">
-    <a href="#/estoque" class="logo"><img src="logo.png" alt="RT Car"></a>
+    <a href="#/estoque" class="logo" onclick="irParaInicio(event)"><img src="logo.png" alt="RT Car"></a>
     <nav>
-      <a href="#/estoque" class="navlink destaque">Veículos</a>
+      <a href="#/estoque" class="navlink destaque" onclick="irParaInicio(event)">Veículos</a>
       <a href="#" onclick="event.preventDefault();abrirFormVenda()" class="navlink destaque">Venda seu carro</a>
       <a href="https://wa.me/554792812847?text=Ol%C3%A1!%20Vi%20no%20site%20da%20RT%20Car%20e%20quero%20simular%20um%20financiamento." target="_blank" class="navlink">Financie</a>
       <a href="#/sobre" class="navlink">Sobre</a>
@@ -802,6 +802,17 @@ function renderEstoque(){
   buscaInput.onkeydown = (e)=>{ if(e.key==='Enter') aplicarBusca(); };
   iniciarCarrossel();
 }
+// Logo e "Veiculos" sempre voltam pro inicio do site (10/12/2026, pedido da Aline):
+// antes, se a pessoa tinha escolhido uma marca (ex.: Volkswagen) e entrado num carro,
+// a logo voltava pra lista AINDA filtrada (as vezes so' 1 carro) e parecia que nao
+// tinha voltado. Agora limpa marca, busca e filtros e sobe pro topo.
+function irParaInicio(e){
+  if(e) e.preventDefault();
+  filtroMarca=""; filtroBusca=""; filtroCambio=""; filtroCombustivel=""; filtroPrecoDe=""; filtroPrecoAte="";
+  ordenacao="relevancia"; filtroPainelAberto=false; ordenarDropdownAberto=false;
+  if(location.hash==="#/estoque"||location.hash===""||location.hash==="#/") rotear(); else location.hash="#/estoque";
+  window.scrollTo(0,0);
+}
 function setMarca(m){ filtroMarca = m; renderEstoque(); }
 function aplicarBusca(){ renderEstoque(); }
 function scrollMarcas(dir){
@@ -971,9 +982,12 @@ function renderDetalhe(id){
           <a class="btn-whats" href="https://wa.me/554792812847?text=${msgWhats}" target="_blank">💬 Chamar no WhatsApp</a>
           ${chameBoxHtml(v)}
           <div class="det-trust">
+            <div style="font-weight:800;color:var(--tx);margin-bottom:2px">Diferenciais RT Car</div>
+            <div>✨ Polimento completo da pintura</div>
+            <div>💎 Vitrificação da pintura</div>
             <div>✅ Veículo com procedência verificada</div>
             <div>🛡️ Garantia da loja incluída</div>
-            <div>📍 Otto Renaux, 135 — Brusque/SC</div>
+            <div>🏆 Qualidade garantida RT Car</div>
           </div>
         </div>
       </div>
