@@ -124,7 +124,9 @@ exports.webmotorsStatus=onRequest({region:'southamerica-east1',cors:true,secrets
     await exigirGestorWM(req);
     const xml=await chamarWM('ObterEstoqueAtual','');
     const brutos=blocosWM(xml,'Anuncio');
-    const anuncios=brutos.map(anuncioDeXml);
+    // 10/12/2026: ?textos=1 devolve tambem a descricao (Observacao) de cada anuncio -
+    // usado para conferir se sobrou telefone antigo (8422/8679) no texto. So' leitura.
+    const anuncios=brutos.map(x=>req.query.textos?{...anuncioDeXml(x),observacao:tagWM(x,'Observacao')}:anuncioDeXml(x));
     let planos=[];
     try{planos=blocosWM(await chamarWM('ObterModalidade',''),'ModalidadeWM').map(x=>({codigo:tagWM(x,'CodigoModalidade'),nome:tagWM(x,'Descricao'),tipo:tagWM(x,'TipoAnuncio'),total:tagWM(x,'QuantidadeAnunciosTotal'),usados:tagWM(x,'QuantidadeAnuncios'),fotos:tagWM(x,'PermiteFoto')}));}
     catch(e){planos=[{erro:e.message}];}
