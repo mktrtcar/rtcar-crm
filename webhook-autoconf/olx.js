@@ -220,7 +220,7 @@ exports.olxPublicar=onRequest({region:'southamerica-east1',cors:true,timeoutSeco
     const cor=COR[norm(v.cor||(site&&site.cor)).split(/\s+/)[0]];if(cor)params.carcolor=cor;
     const portas=String(v.portas||(site&&site.portas)||'');if(portas==='2')params.doors='1';else if(portas==='3')params.doors='3';else if(portas==='4'||portas==='5')params.doors='2';
     const titulo=[v.marca,v.modelo,v.versao].filter(Boolean).join(' ').slice(0,90)||'Veículo RT Car';
-    const corpo=String((site&&site.descricao)||`${titulo} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).slice(0,6000);
+    const corpo=String((site&&site.descricao)||`${titulo} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,6000);
     const anuncio={id:chave,operation:'insert',category:2020,subject:titulo.length>=2?titulo:'Veículo RT Car',body:corpo.length>=2?corpo:'Veículo RT Car',
       phone:Number(telefone),type:'s',price:preco,zipcode:cep,images:[...new Set(fotos)].slice(0,20),params};
     const r=await olxPost('/autoupload/import',{access_token:token,ad_list:[anuncio]},'PUT');

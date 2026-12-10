@@ -213,7 +213,7 @@ exports.napistaPublicar=onRequest({...OPC,timeoutSeconds:120},async(req,res)=>{
       mileage:v.zeroKmSiteId?0:(parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0),
       fuelType:comb,color:v.color||corNP(v.cor||(site&&site.cor)),transmissionType:v.transmissionType||cambioNP(v.cambio||(site&&site.cambio)),
       armoured:false,status:'PUBLISHED',...(placa?{plate:placa}:{}),...(portas?{numberOfDoors:portas}:{}),
-      ...(v.titulo?{title:String(v.titulo).slice(0,120)}:{}),description:String((site&&site.descricao)||`${v.titulo||'Veículo'} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).slice(0,5000)};
+      ...(v.titulo?{title:String(v.titulo).slice(0,120)}:{}),description:String((site&&site.descricao)||`${v.titulo||'Veículo'} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,5000)};
     const ref=db.collection('napista_anuncios').doc(chave);
     const ja=(await ref.get()).data()||{};
     let offerId=ja.offerId||'';
