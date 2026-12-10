@@ -357,9 +357,28 @@ const MARCA_SLUGS = {
   'Ducati':'ducati','Fiat':'fiat','Ford':'ford','Harley':'harley-davidson','Honda':'honda',
   'Hyundai':'hyundai','Jaecoo':'jaecoo','Jeep':'jeep','Kia Motors':'kia-motors',
   'Land Rover':'land-rover','Mercedes':'mercedes-benz','Peugeot':'peugeot','Toyota':'toyota',
-  'VolksWagen':'vw-volkswagen','Volvo':'volvo',
+  'Volkswagen':'vw-volkswagen','Volvo':'volvo','RAM':'','Nissan':'','GWM':'',
 };
-const MARCA_LABEL = { 'VolksWagen':'Volkswagen' };
+const MARCA_LABEL = {};
+// Marca na "casinha" certa (10/12/2026, pedido da Aline - "ajuste 04"): o sistema
+// manda "Volkswagen", o Autoconf mandava "VolksWagen", "Byd"/"BYD", "Gwm"... e o
+// filtro por marca comparava o texto exato, entao so' 1 VW aparecia na marca.
+// Agora toda marca que chega e' trocada pelo nome padrao da lista acima.
+const MARCA_APELIDOS = {
+  'vw':'Volkswagen','volkswagen':'Volkswagen','volks':'Volkswagen',
+  'gm':'Chevrolet','chevrolet':'Chevrolet','gm chevrolet':'Chevrolet','gm - chevrolet':'Chevrolet','sonic':'Chevrolet','onix':'Chevrolet',
+  'mercedes benz':'Mercedes','mercedes-benz':'Mercedes','mercedesbenz':'Mercedes','mb':'Mercedes',
+  'harley davidson':'Harley','harley-davidson':'Harley',
+  'kia':'Kia Motors','land rover':'Land Rover','landrover':'Land Rover','citroen':'Citroën',
+  'ram':'RAM','dodge ram':'RAM','gwm':'GWM','great wall':'GWM','haval':'GWM',
+};
+function marcaCanon(m){
+  const t = String(m||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
+  if(!t) return '';
+  if(MARCA_APELIDOS[t]) return MARCA_APELIDOS[t];
+  const k = Object.keys(MARCA_SLUGS).find(x=>x.normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase()===t);
+  return k || String(m).trim();
+}
 const TODAS_MARCAS = Object.keys(MARCA_SLUGS).sort((a,b)=>a.localeCompare(b));
 const FAIXAS_PRECO = [50000,75000,100000,125000,150000,175000,200000,250000,300000,350000,400000];
 const ORDENACOES = [
@@ -1090,7 +1109,7 @@ async function carregarEstoque(){
   // 26/11/2026: um carro sem a lista de fotos (Mobi QIU3497) derrubava o site
   // inteiro ("Erro ao carregar o estoque"). Agora carro sem fotos vira lista vazia
   // (mostra a arte "Em preparação") e o resto do estoque continua aparecendo.
-  ESTOQUE = snap.docs.map(d=>{const v={id:d.id,...d.data()};if(!Array.isArray(v.fotos))v.fotos=[];if(!Array.isArray(v.opcionais))v.opcionais=[];return v;}).filter(v=>!v.oculto&&!semPrecoNaoMostra(v));
+  ESTOQUE = snap.docs.map(d=>{const v={id:d.id,...d.data()};v.marcaOriginal=v.marca;v.marca=marcaCanon(v.marca);if(!Array.isArray(v.fotos))v.fotos=[];if(!Array.isArray(v.opcionais))v.opcionais=[];return v;}).filter(v=>!v.oculto&&!semPrecoNaoMostra(v));
   if(DESTAQUES.length){
     ESTOQUE.sort((a,b)=>{
       const ia=DESTAQUES.indexOf(a.id), ib=DESTAQUES.indexOf(b.id);
