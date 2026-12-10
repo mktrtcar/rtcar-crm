@@ -887,7 +887,7 @@ let informacoesCache = [];
 async function carregarInformacoes(){
   const snap = await db.collection('site_config').doc('informacoes').get();
   informacoesCache = (snap.exists && snap.data().cards) || [
-    { titulo:'Venda seu carro', texto:'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao:'Avalie agora →', whatsapp:'Olá! Quero avaliar meu carro para venda.', numero:'554792812847' },
+    { titulo:'Venda seu carro', texto:'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao:'Avalie agora →', whatsapp:'Olá! Quero avaliar meu carro para venda.', numero:'554799938679' },
     { titulo:'Financie seu sonho', texto:'Trabalhamos com as principais financeiras, isso garante melhores taxas para você!', botao:'Faça uma simulação →', whatsapp:'Olá! Quero fazer uma simulação de financiamento.', numero:'554791238422' },
   ];
   renderInformacoes();
