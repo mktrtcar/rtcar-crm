@@ -66,6 +66,11 @@ h2{font-size:15px;margin-bottom:10px}
 .foto-item{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:4/3;background:var(--bg)}
 .foto-item img{width:100%;height:100%;object-fit:cover}
 .foto-item button{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:12px}
+.foto-item{cursor:grab}
+.foto-item.arrastando{opacity:.35}
+.foto-item.alvo{outline:3px solid var(--red,#e8452a);outline-offset:-3px}
+.foto-item .capa{position:absolute;left:4px;bottom:4px;background:var(--red,#e8452a);color:#fff;font-size:10px;font-weight:700;border-radius:4px;padding:1px 6px}
+.fotos-dica{font-size:11px;color:var(--tx3,#8a8580);margin-top:6px}
 .toggle-row{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-top:1px solid var(--bdr);margin-top:12px}
 .switch{position:relative;width:40px;height:22px;flex-shrink:0}
 .switch input{opacity:0;width:0;height:0}
@@ -214,6 +219,7 @@ h2{font-size:15px;margin-bottom:10px}
       <input type="file" id="f-foto-veiculo" accept="image/*" multiple class="hidden">
       <div class="upload-area" id="upload-area-veiculo" style="margin-bottom:0">📷 Clique pra anexar fotos</div>
       <div class="fotos-grid" id="fotos-veiculo"></div>
+      <div class="fotos-dica">↔ Arraste as fotos para mudar a ordem — a 1ª é a capa. Tudo aqui salva sozinho (anexar, excluir e mudar a ordem).</div>
     </div>
   </div>
 </div>
@@ -745,8 +751,23 @@ function removerOpcional(i){
 function renderFotosVeiculo(){
   const fotos = veiculoAtual.fotos || [];
   document.getElementById('fotos-veiculo').innerHTML = fotos.map((url,i) => `
-    <div class="foto-item"><img src="${url}"><button onclick="excluirFotoVeiculo(${i})">×</button></div>`).join('');
+    <div class="foto-item" draggable="true" data-i="${i}"><img src="${url}" draggable="false"><button onclick="excluirFotoVeiculo(${i})">×</button>${i===0?'<span class="capa">CAPA</span>':''}</div>`).join('');
 }
+// 09/12/2026 (Aline): arrastar pra mudar a ordem das fotos (a 1a e' a capa) - salva sozinho.
+// A troca automatica de fotos nos portais pega a nova ordem em ate 30 min.
+(function(){
+  const grid=document.getElementById('fotos-veiculo');let de=null;
+  const limpar=()=>grid.querySelectorAll('.alvo').forEach(x=>x.classList.remove('alvo'));
+  grid.addEventListener('dragstart',e=>{const it=e.target.closest('.foto-item');if(!it)return;de=Number(it.dataset.i);it.classList.add('arrastando');e.dataTransfer.effectAllowed='move';try{e.dataTransfer.setData('text/plain',String(de));}catch(_){}});
+  grid.addEventListener('dragend',e=>{const it=e.target.closest('.foto-item');if(it)it.classList.remove('arrastando');limpar();});
+  grid.addEventListener('dragover',e=>{const it=e.target.closest('.foto-item');if(!it||de===null)return;e.preventDefault();e.dataTransfer.dropEffect='move';limpar();it.classList.add('alvo');});
+  grid.addEventListener('drop',async e=>{
+    const it=e.target.closest('.foto-item');if(!it||de===null)return;e.preventDefault();limpar();
+    const para=Number(it.dataset.i);const origem=de;de=null;if(para===origem)return;
+    const f=[...(veiculoAtual.fotos||[])];const [m]=f.splice(origem,1);f.splice(para,0,m);
+    veiculoAtual.fotos=f;renderFotosVeiculo();await salvarFotos();
+  });
+})();
 document.getElementById('upload-area-veiculo').onclick = () => document.getElementById('f-foto-veiculo').click();
 document.getElementById('f-foto-veiculo').onchange = async (e) => {
   const arquivos = Array.from(e.target.files);
