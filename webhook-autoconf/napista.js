@@ -232,7 +232,7 @@ exports.napistaPublicar=onRequest({...OPC,timeoutSeconds:120},async(req,res)=>{
       }
       if(!fotosEnviadas&&ultimoErro)throw ultimoErro;
       await ref.set({chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',offerId,titulo:oferta.title||'',preco,status:'publicado',erro:'',fotos:fotosEnviadas,
-        ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',escolhidos:{versionId:String(v.versionId)}},{merge:true});
+        ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',escolhidos:{versionId:String(v.versionId)},fotosUrls:fotos},{merge:true});
       res.json({ok:true,offerId,status:'publicado',fotos:fotosEnviadas});
     }catch(e){
       await ref.set({chave,placa:v.placa||'',offerId,status:'erro',erro:String(e.message).slice(0,1000),ultimoEnvio:new Date().toISOString()},{merge:true});
@@ -338,4 +338,38 @@ exports.napistaLeadsPoll=onSchedule({region:'southamerica-east1',schedule:'every
 exports.napistaLeadsAgora=onRequest({...OPC,timeoutSeconds:120},async(req,res)=>{
   try{await exigirGestor(req);res.json({resultado:await buscarLeadsNapista()});}
   catch(e){console.error(e);res.status(e.status||500).json({erro:e.message||String(e)});}
+});
+
+/* 09/12/2026 (Aline: "pode deixar automatico a troca de fotos nos portais"): a cada 30 min,
+   anuncio publicado cuja lista de fotos do site mudou desde o ultimo envio -> troca as fotos
+   la' tambem (na ordem do site). Na 1a passada de cada anuncio so' anota a lista atual (nao
+   reenvia tudo de uma vez). O Mercado Livre ja' tinha isso (mercadoLivreAtualizarFotosAuto). */
+const urlsFotosNP=site=>[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))].slice(0,30);
+async function napistaTrocarFotos(sellerId,offerId,fotos){
+  try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(e){console.warn('apagar fotos',e.message);}
+  let ultimo=null;
+  for(const n of [...new Set([fotos.length,12,10,8,6].filter(x=>x<=fotos.length&&x>0))]){
+    try{await chamar('POST',`/seller/${sellerId}/offer/${offerId}/photos/url`,{list:fotos.slice(0,n).map((url,i)=>({url,order:i+1}))});return n;}
+    catch(e){ultimo=e;if(!/maximum number of photos/i.test(e.message))throw e;try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(_){}}
+  }
+  if(ultimo)throw ultimo;return 0;
+}
+exports.napistaFotosAuto=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:540,secrets:SEGREDOS},async()=>{
+  const snap=await db.collection('napista_anuncios').where('status','==','publicado').get();
+  let sellerId=null;const log=[];
+  for(const d of snap.docs){
+    const a=d.data();if(!a.offerId)continue;
+    const site=await siteDoCarro({placa:a.placa||d.id,zeroKmSiteId:a.zeroKmSiteId||''});
+    if(!site||site.oculto)continue;
+    const fotos=urlsFotosNP(site);if(!fotos.length)continue;
+    if(!Array.isArray(a.fotosUrls)){await d.ref.set({fotosUrls:fotos},{merge:true});continue;}
+    if(JSON.stringify(a.fotosUrls)===JSON.stringify(fotos))continue;
+    try{
+      sellerId=sellerId||await sellerIdAtual();
+      const n=await napistaTrocarFotos(sellerId,a.offerId,fotos);
+      await d.ref.set({fotosUrls:fotos,fotos:n,fotosAtualizadasEm:new Date().toISOString(),erroFotos:''},{merge:true});
+      log.push(d.id+':'+n);
+    }catch(e){await d.ref.set({erroFotos:String(e.message).slice(0,300),erroFotosEm:new Date().toISOString()},{merge:true});log.push(d.id+':erro '+String(e.message).slice(0,80));}
+  }
+  if(log.length)console.log('napistaFotosAuto',log.join(' | '));
 });

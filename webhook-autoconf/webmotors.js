@@ -256,7 +256,7 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
       }
     }
     await ref.set({placa:chave,codigo,status:'enviado',erro:'',retorno:r.retorno||'',escolhidos:{marcaId:v.marcaId,modeloId:v.modeloId,versaoId:v.versaoId},preco,
-      fotos:fotosOk||ant.fotos||0,errosFoto:errosFoto.slice(0,5),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||''},{merge:true});
+      fotos:fotosOk||ant.fotos||0,errosFoto:errosFoto.slice(0,5),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',...(fotosOk?{fotosUrls:fotos.slice(0,20)}:{})},{merge:true});
     res.json({ok:true,acao,codigo,retorno:r.retorno||'',fotos:fotosOk,errosFoto:errosFoto.slice(0,5),resposta:corpoResp});
   }catch(e){console.error('webmotorsPublicar',e);res.status(e.status||500).json({erro:e.message});}
 });
@@ -314,4 +314,56 @@ exports.webmotorsRegraPreco=onScheduleWM({region:'southamerica-east1',schedule:'
 });
 exports.webmotorsRegraPrecoVer=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:120},async(req,res)=>{
   try{await exigirGestorWM(req);res.json(await regraPrecoWM(false));}catch(e){res.status(e.status||500).json({erro:e.message});}
+});
+
+/* 09/12/2026 (Aline: "pode deixar automatico a troca de fotos nos portais"): a cada 30 min,
+   anuncio publicado cuja lista de fotos do site mudou desde o ultimo envio -> troca as fotos
+   la' tambem (na ordem do site). Na 1a passada de cada anuncio so' anota a lista atual (nao
+   reenvia tudo de uma vez). O Mercado Livre ja' tinha isso (mercadoLivreAtualizarFotosAuto). */
+async function wmTrocarFotos(codigo,fotos){
+  try{
+    const fx=await chamarWM('ObterFotosCarro',`<pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+    const ids=[...new Set([...String(fx).matchAll(/<CodigoFoto>(\d+)<\/CodigoFoto>/g)].map(m=>m[1]).filter(x=>x!=='0'))];
+    for(const idf of ids){try{await chamarWM('ExcluirFoto',`<pCodigoFoto>${idf}</pCodigoFoto><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);}catch(e){console.warn('excluir foto wm',idf,e.message);}}
+  }catch(e){console.warn('obter fotos wm',e.message);}
+  let ok=0;const erros=[];
+  for(const u of fotos){
+    try{
+      let foi=false,ret='';
+      try{
+        const img=await fetch(u);if(!img.ok)throw new Error('download '+img.status);
+        const b64=Buffer.from(await img.arrayBuffer()).toString('base64');
+        const fx=await chamarWM('IncluirFoto',`<pByteImage>${b64}</pByteImage><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+        const cf=tagWM(fx,'CodigoFoto');foi=!!(cf&&cf!=='0');ret='arquivo:'+(tagWM(fx,'CodigoRetorno')||'?');
+      }catch(e){ret='arquivo:'+e.message.slice(0,60);}
+      if(!foi){
+        const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+        const cf=tagWM(fx,'CodigoFoto');foi=!!(cf&&cf!=='0');if(!foi)ret+=' url:'+(tagWM(fx,'CodigoRetorno')||'?');
+      }
+      if(foi)ok++;else erros.push(ret);
+    }catch(e){erros.push(e.message.slice(0,80));}
+  }
+  return{ok,erros};
+}
+exports.webmotorsFotosAuto=onScheduleWM({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',secrets:[WM_SENHA],timeoutSeconds:540},async()=>{
+  const snap=await db.collection('webmotors_anuncios').where('status','==','enviado').get();
+  const log=[];let trocados=0;
+  for(const d of snap.docs){
+    const a=d.data();if(!a.codigo)continue;
+    const site=await siteDoCarroWM({placa:a.placa||d.id});
+    if(!site||site.oculto)continue;
+    const fotos=[...new Set(((site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))].slice(0,20);
+    if(!fotos.length)continue;
+    if(!Array.isArray(a.fotosUrls)){await d.ref.set({fotosUrls:fotos},{merge:true});continue;}
+    if(JSON.stringify(a.fotosUrls)===JSON.stringify(fotos))continue;
+    if(trocados>=4){log.push(d.id+':fica pra proxima');continue;} // envio de foto e' lento (arquivo por arquivo)
+    trocados++;
+    try{
+      const r=await wmTrocarFotos(a.codigo,fotos);
+      if(!r.ok)throw new Error('nenhuma foto aceita: '+r.erros.slice(0,3).join(', '));
+      await d.ref.set({fotosUrls:fotos,fotos:r.ok,errosFoto:r.erros.slice(0,5),fotosAtualizadasEm:new Date().toISOString(),erroFotos:''},{merge:true});
+      log.push(d.id+':'+r.ok);
+    }catch(e){await d.ref.set({erroFotos:String(e.message).slice(0,300),erroFotosEm:new Date().toISOString()},{merge:true});log.push(d.id+':erro '+String(e.message).slice(0,80));}
+  }
+  if(log.length)console.log('webmotorsFotosAuto',log.join(' | '));
 });

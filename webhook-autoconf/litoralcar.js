@@ -455,7 +455,7 @@ exports.litoralcarPublicarEstoque=onRequest({region:'southamerica-east1',cors:tr
       // Jaecoo com muitas fotos): corta fotos do fim ate caber.
       while(payload.fotos&&payload.fotos.length>1&&jsonAsciiSafe({veiculos:[payload]}).length>LIMITE_HEADER)payload.fotos.pop();
       porPlaca[placa]=v.placa;
-      escolhidosPorPlaca[placa]={categoria:v.categoria,marca:v.marca,modelo:v.modelo,versao:v.versao||'',combustivel:v.combustivel};
+      escolhidosPorPlaca[placa]={categoria:v.categoria,marca:v.marca,modelo:v.modelo,versao:v.versao||'',combustivel:v.combustivel,...(fotos.length&&fotos[0]!==FOTO_EM_PREPARACAO?{fotosUrls:fotos}:{})};
 
       const mapRef=db.collection('litoralcar_veiculos').doc(placa);
       const mapSnap=await mapRef.get();
@@ -687,3 +687,43 @@ exports.litoralcarExcluirAnuncioFora=onRequest({region:'southamerica-east1',cors
 // Uso interno de outros modulos (alerta de carro sem anuncio). Nao enumeravel:
 // o Object.assign do index.js nao copia, entao nao vira funcao no deploy.
 Object.defineProperty(exports,'_interno',{enumerable:false,value:{litoralFetch,limparPlaca}});
+
+/* 09/12/2026 (Aline: "pode deixar automatico a troca de fotos nos portais"): a cada 30 min,
+   anuncio publicado cuja lista de fotos do site mudou desde o ultimo envio -> troca as fotos
+   la' tambem (na ordem do site). Na 1a passada de cada anuncio so' anota a lista atual (nao
+   reenvia tudo de uma vez). O Mercado Livre ja' tinha isso (mercadoLivreAtualizarFotosAuto). */
+exports.litoralcarFotosAuto=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:540},async()=>{
+  const pub=(await db.collection('litoralcar_veiculos').get()).docs.filter(d=>d.data().codVeiculo);
+  if(!pub.length)return;
+  _catalogoSiteCache=null;const cat=await catalogoSite();
+  let coresValidas=null;const log=[];
+  for(const d of pub){
+    const m=d.data(),chave=d.id;
+    const site=chave.startsWith('ZK')?cat.find(c=>String(c.id)===chave.slice(2))
+      :cat.find(c=>(c.fotos||[]).length&&[c.id,c.placaSistema,c.placaReal].some(p=>limparPlaca(p)===chave));
+    if(!site)continue;
+    const fotos=(site.fotos||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean);
+    if(!fotos.length)continue;
+    if(!Array.isArray(m.fotosUrls)){await d.ref.set({fotosUrls:fotos},{merge:true});continue;}
+    if(JSON.stringify(m.fotosUrls)===JSON.stringify(fotos))continue;
+    try{
+      if(!m.categoria||!m.combustivel||!m.marca||!m.modelo)throw new Error('faltam categoria/marca/modelo/combustivel da ultima publicacao');
+      coresValidas=coresValidas||(((await litoralFetch('buscar','cores')).body||{}).cores||[]);
+      const cor=normalizarCor(site.cor,coresValidas);
+      const ano=parseInt(String(site.ano||'').split('/').pop(),10)||null;
+      const valor=typeof site.preco==='number'?site.preco:parseValorBR(site.preco);
+      if(!cor||!ano||!(valor>1))throw new Error('site sem cor/ano/preco valido');
+      const payload={categoria:m.categoria,marca:m.marca,modelo:m.modelo,versao:m.versao||'',combustivel:m.combustivel,cor,ano,km:parseKm(site.km),
+        placa:chave.startsWith('ZK')?'':chave,valor,situacao:'exibir',fotos:fotos.slice(),cod_importacao:Number(m.codImportacao),cod_veiculo:Number(m.codVeiculo)};
+      while(payload.fotos.length>1&&jsonAsciiSafe({veiculos:[payload]}).length>LIMITE_HEADER)payload.fotos.pop();
+      const r=await litoralFetch('alterar','estoque',undefined,{veiculos:[payload]});
+      let itens=(r.body&&r.body.veiculos)||[];
+      if(!Array.isArray(itens))itens=(itens&&typeof itens==='object')?Object.values(itens):[itens];
+      const vlt=(itens[0]&&itens[0].veiculo)||{};
+      if(!/sucesso/i.test(vlt.status||''))throw new Error('LitoralCar: '+(vlt.erro||vlt.status||JSON.stringify(r.body).slice(0,200)));
+      await d.ref.set({fotosUrls:fotos,fotosAtualizadasEm:new Date().toISOString(),erroFotos:''},{merge:true});
+      log.push(chave+':'+payload.fotos.length);
+    }catch(e){await d.ref.set({erroFotos:String(e.message).slice(0,300),erroFotosEm:new Date().toISOString()},{merge:true});log.push(chave+':erro '+String(e.message).slice(0,80));}
+  }
+  if(log.length)console.log('litoralcarFotosAuto',log.join(' | '));
+});
