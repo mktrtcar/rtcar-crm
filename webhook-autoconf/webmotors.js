@@ -216,7 +216,7 @@ exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secre
       CodigoCambio:cambio&&cambio.id,DescricaoCambio:cambio&&cambio.nome,NrPortas:parseInt(portasTxt,10)||4,
       CodigoCor:cor&&cor.id,DescricaoCor:cor&&cor.nome,CodigoCombustivel:comb&&comb.id,DescricaoCombustivel:comb&&comb.nome,
       Blindado:'N',PrecoVenda:preco,
-      Observacao:String((site&&site.descricao)||'Venha conhecer na RT Car, em Brusque/SC!').replace(/\s+/g,' ').slice(0,1500)};
+      Observacao:textoComEvaWM(String((site&&site.descricao)||'Venha conhecer na RT Car, em Brusque/SC!').replace(/\s+/g,' '))};
     if(v.soMontar){res.json({ok:true,soMontar:true,xml:anuncioXml(a),cor,cambio,comb});return;} // conferir antes de enviar
     const acao=codigoExistente?'AlterarCarro':'IncluirCarro';
     const xml=await chamarWM(acao,anuncioXml(a));
@@ -368,4 +368,44 @@ exports.webmotorsFotosAuto=onScheduleWM({region:'southamerica-east1',schedule:'e
     }catch(e){await d.ref.set({erroFotos:String(e.message).slice(0,300),erroFotosEm:new Date().toISOString()},{merge:true});log.push(d.id+':erro '+String(e.message).slice(0,80));}
   }
   if(log.length)console.log('webmotorsFotosAuto',log.join(' | '));
+});
+
+/* 10/12/2026 (Aline): "em todos os anuncios eu acho bacana ter o telefone ... em qualquer
+   portal, se der para colocar o telefone, a gente coloca" - e o contato e' sempre a Eva
+   (Milena so' em "venda seu carro", que nao tem na Webmotors). Troca 8422/8679 pelo da Eva
+   e, se o texto nao tiver o numero dela, acrescenta uma frase no fim. */
+const LINHA_EVA_WM='Fale com a gente pelo WhatsApp (47) 99281-2847.';
+function textoComEvaWM(t){
+  let x=String(t||'').replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9123[\s.-]?8422/g,'(47) 99281-2847')
+    .replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9993[\s.-]?8679/g,'(47) 99281-2847').trim();
+  if(!/9281[\s.-]?2847/.test(x))x=(x?x+' ':'')+LINHA_EVA_WM;
+  if(x.length>1500)x=x.slice(0,1500-LINHA_EVA_WM.length-1).replace(/\s+\S*$/,'')+' '+LINHA_EVA_WM;
+  return x;
+}
+const desescXmlWM=s=>String(s||'').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&amp;/g,'&');
+// Reenvia (AlterarCarro) so' com o texto ajustado, mantendo todos os outros campos como
+// estao na Webmotors. ?simular=1 so' mostra; body {codigos:[...]} limita a alguns anuncios.
+exports.webmotorsTextoContato=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:540},async(req,res)=>{
+  try{
+    await exigirGestorWM(req);
+    const simular=req.query.simular==='1';
+    const so=Array.isArray(req.body&&req.body.codigos)?req.body.codigos.map(String):null;
+    const brutos=blocosWM(await chamarWM('ObterEstoqueAtual',''),'Anuncio');
+    const campos=['CodigoAnuncio','CodigoModalidade','TipoAnuncio','CodigoMarca','CodigoModelo','CodigoVersao','AnoDoModelo','AnoFabricacao','Km','Placa','CodigoCambio','DescricaoCambio','NrPortas','CodigoCor','DescricaoCor','CodigoCombustivel','DescricaoCombustivel','Blindado','AdaptadoDeficientesFisicos','UnicoDono','Alienado','IpvaPago','NaoAceitaTroca','RevisadoOficinaAgendaDoCarro','RevisoesEmConcessionaria','GarantiaDeFabrica','Licenciado','Leilao','PrecoReal','PrecoVenda','Observacao'];
+    const out=[];
+    for(const b of brutos){
+      // so' os campos do proprio anuncio (antes da lista de opcionais, que tambem tem <Descricao>)
+      const topo=b.split('<Opcional>')[0];
+      const a={};campos.forEach(c=>{const v=tagWM(topo,c);if(v!=='')a[c]=desescXmlWM(v);});
+      if(so&&!so.includes(a.CodigoAnuncio))continue;
+      const novo=textoComEvaWM(a.Observacao);
+      if(novo===a.Observacao){out.push({codigo:a.CodigoAnuncio,placa:a.Placa,ok:'já tinha'});continue;}
+      if(simular){out.push({codigo:a.CodigoAnuncio,placa:a.Placa,antes:a.Observacao,depois:novo});continue;}
+      try{
+        const r=anuncioDeXml(await chamarWM('AlterarCarro',anuncioXml({...a,Observacao:novo})));
+        out.push({codigo:a.CodigoAnuncio,placa:a.Placa,retorno:r.retorno||'',ok:!r.retorno||r.retorno==='500'});
+      }catch(e){out.push({codigo:a.CodigoAnuncio,placa:a.Placa,erro:String(e.message).slice(0,200)});}
+    }
+    res.json({total:brutos.length,out});
+  }catch(e){console.error('webmotorsTextoContato',e);res.status(e.status||500).json({erro:e.message});}
 });

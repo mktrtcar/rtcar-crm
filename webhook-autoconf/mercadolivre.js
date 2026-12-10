@@ -336,6 +336,14 @@ function trocarTelefoneTexto(t){
     .replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9123[\s.-]?8422/g,'(47) 99281-2847')
     .replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9993[\s.-]?8679/g,'(47) 99281-2847');
 }
+// 10/12/2026 (Aline): "em todos os anuncios eu acho bacana ter o telefone" - se o texto
+// nao tem o numero da Eva, acrescenta uma linha no fim.
+const LINHA_EVA='Fale com a gente pelo WhatsApp (47) 99281-2847.';
+function garantirTelefoneEva(t){
+  const x=trocarTelefoneTexto(t||'').replace(/\s+$/,'');
+  if(/9281[\s.-]?2847/.test(x))return x;
+  return x?x+'\n\n'+LINHA_EVA:LINHA_EVA;
+}
 // A busca /users/$ID/items/search devolve 403 pro nosso app (27/10/2026) - os
 // codigos dos anuncios podem vir prontos (idsInformados) ou salvos do ultimo
 // envio (leads_config/ml_oauth.idsAnuncios), que o vigia diario reaproveita.
@@ -363,7 +371,8 @@ async function corrigirContatoAnuncios(simular,idsInformados){
     let desc=null,descNova=null;
     try{desc=await apiML(`/items/${id}/description`,token);}catch(e){desc=null;}
     const textoAntes=String((desc&&desc.plain_text)||'');
-    if(textoAntes){const t=trocarTelefoneTexto(textoAntes);if(t!==textoAntes)descNova=t;}
+    // so' mexe se conseguiu LER a descricao (falha na leitura nao pode apagar o texto)
+    if(desc){const t=garantirTelefoneEva(textoAntes);if(t!==textoAntes)descNova=t;}
     if(!mudou&&!descNova){res.push({id,ok:'já estava certo'});continue;}
     if(simular){res.push({id,titulo:it.title,antes:it.seller_contact,depois:sc,descricao:!!descNova});continue;}
     let r={ok:true},j={};
