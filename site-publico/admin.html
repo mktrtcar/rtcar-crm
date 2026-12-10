@@ -156,6 +156,7 @@ h2{font-size:15px;margin-bottom:10px}
     <button class="btn btn-sm" onclick="novoVeiculo()" style="margin-bottom:12px">+ Adicionar carro</button>
     <button class="btn btn-sm" onclick="puxarUmCarroAutoconf()" style="margin-bottom:12px" title="Traz só um carro do catálogo do Autoconf, sem mexer nos outros">⬇ Puxar 1 carro do Autoconf</button>
     <button class="btn btn-sm" onclick="novoVeiculo(true)" style="margin-bottom:12px;background:#1d4ed8" title="Carro 0 km sob encomenda: aparece no site e nas plataformas, mas NÃO entra no estoque do sistema">+ Adicionar carro 0 km (fora do estoque)</button>
+    <button id="btn-consultar-0km" class="btn btn-sm" onclick="alternarFiltro0km()" style="margin-bottom:12px;background:#fff;color:#1d4ed8;border:1px solid #1d4ed8" title="Mostra só os carros 0 km sob encomenda (fora do estoque) pra editar">🔎 Consultar 0 km</button>
     <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px">
       <input id="busca-veiculos" type="search" placeholder="🔍 Pesquisar carro (marca, modelo, ano, cor ou placa)" oninput="renderListaVeiculos()" style="flex:1;padding:10px 12px;border:1px solid #ddd;border-radius:8px;font-size:14px">
       <span id="busca-veiculos-qtd" style="font-size:12px;color:#8a8580;white-space:nowrap"></span>
@@ -315,15 +316,27 @@ async function carregarVeiculos(){
 }
 // Pesquisa na lista (31/10/2026, pedido da Aline): marca, modelo, versao,
 // ano, cor ou placa - todas as palavras digitadas precisam aparecer.
+// Consultar 0 km (10/12/2026, pedido da Aline): botao ao lado de "Adicionar carro 0 km"
+// que filtra a lista so' com os 0 km sob encomenda (fora do estoque).
+let filtro0km = false;
+function alternarFiltro0km(){
+  filtro0km = !filtro0km;
+  const b = document.getElementById('btn-consultar-0km');
+  b.textContent = filtro0km ? '✕ Mostrar todos os carros' : '🔎 Consultar 0 km';
+  b.style.background = filtro0km ? '#1d4ed8' : '#fff';
+  b.style.color = filtro0km ? '#fff' : '#1d4ed8';
+  renderListaVeiculos();
+}
 function renderListaVeiculos(){
   const lista = document.getElementById('lista-veiculos');
   const termos = (document.getElementById('busca-veiculos').value||'').toLowerCase().split(/\s+/).filter(Boolean);
   const filtrados = veiculosCache.filter(v => {
     const alvo = `${v.marca||''} ${v.modelo||''} ${v.versao||''} ${v.ano||''} ${v.cor||''} ${v.id} ${v.placaSistema||''}`.toLowerCase();
+    if (filtro0km && !v.zeroKm) return false;
     return termos.every(t => alvo.includes(t));
   });
   const n0km = veiculosCache.filter(v => v.zeroKm && !v.oculto).length;
-  document.getElementById('busca-veiculos-qtd').textContent = (termos.length ? `${filtrados.length} de ${veiculosCache.length}` : `${veiculosCache.length} veículos`) + (n0km ? ` · ${n0km} 0 km fora do estoque` : '');
+  document.getElementById('busca-veiculos-qtd').textContent = (filtro0km ? `${filtrados.length} carro(s) 0 km` : termos.length ?`${filtrados.length} de ${veiculosCache.length}` : `${veiculosCache.length} veículos`) + (n0km ? ` · ${n0km} 0 km fora do estoque` : '');
   if (!filtrados.length) { lista.innerHTML = '<div style="font-size:12px;color:#8a8580">Nenhum veículo encontrado.</div>'; return; }
   lista.innerHTML = filtrados.map(v => `
     <div class="veiculo-item">

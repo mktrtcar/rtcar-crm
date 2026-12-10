@@ -196,6 +196,11 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
 
 .galeria-principal{aspect-ratio:4/3;background:var(--bg3);border-radius:var(--r2);overflow:hidden;margin-bottom:12px;box-shadow:var(--shadow)}
 .galeria-principal img{width:100%;height:100%;object-fit:cover}
+.galeria-seta{position:absolute;top:50%;transform:translateY(-50%);width:46px;height:46px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:26px;line-height:46px;text-align:center;cursor:pointer;z-index:2;padding:0;transition:background .15s}
+.galeria-seta:hover{background:var(--red)}
+.galeria-seta.esq{left:12px}.galeria-seta.dir{right:12px}
+.galeria-contador{position:absolute;bottom:10px;right:12px;background:rgba(0,0,0,.6);color:#fff;font-size:12px;font-weight:700;border-radius:20px;padding:3px 10px;z-index:2}
+@media(max-width:700px){.galeria-seta{width:38px;height:38px;font-size:22px;line-height:38px}}
 .galeria-thumbs{display:flex;gap:8px;flex-wrap:wrap}
 .galeria-thumbs img{width:74px;height:56px;object-fit:cover;border-radius:9px;cursor:pointer;border:2px solid transparent;opacity:.65;transition:all .15s}
 .galeria-thumbs img:hover,.galeria-thumbs img.on{opacity:1;border-color:var(--red)}
@@ -895,6 +900,7 @@ function renderDetalhe(id){
         <div class="galeria-principal" id="galeria-principal" style="position:relative">
           ${fotos ? `<img src="${fotoUrl(v.id,1)}" id="foto-grande">` : `<img src="${FOTO_PREP}" id="foto-grande" alt="Em preparação">`}
           ${fotos && emPreparacao(v) ? `<div class="badge-prep">EM PREPARAÇÃO</div>` : ''}
+          ${fotos && fotos.length>1 ? `<button class="galeria-seta esq" aria-label="Foto anterior" onclick="passoFoto(-1)">&#8249;</button><button class="galeria-seta dir" aria-label="Próxima foto" onclick="passoFoto(1)">&#8250;</button><div class="galeria-contador" id="galeria-contador">1 / ${fotos.length}</div>` : ''}
         </div>
         ${modoAdmin ? `<div class="galeria-thumbs" style="margin-top:6px">
           ${fotos ? fotos.map(n=>`<div style="position:relative;display:inline-block">
@@ -951,6 +957,7 @@ function renderDetalhe(id){
       </div>
     </div>
     </div>`;
+  prepararGaleria(v.id, fotos);
 }
 // "Imprimir preço" (04/12/2026, pedido da Aline): folha A4 deitada com logo,
 // preço do site e QR Code para a página do carro. Só no modo admin.
@@ -1012,11 +1019,36 @@ hr{border:0;border-top:2px solid #111;margin:6mm 0}
   }catch(e){ console.error(e); alert('Não consegui gerar a folha de preço: ' + e.message); }
   finally{ if(btn){ btn.disabled = false; btn.innerHTML = txt; } }
 }
+// Setas na foto grande (10/12/2026, pedido da Aline - "ajuste 02"): anterior /
+// proxima sem precisar escolher a miniatura; tambem pelas setas do teclado e
+// arrastando o dedo no celular. As miniaturas continuam funcionando igual.
+let _galeria = { id:null, fotos:[], i:0 };
 function trocarFoto(id,n,el){
   document.getElementById('foto-grande').src = fotoUrl(id,n);
   document.querySelectorAll('.galeria-thumbs img').forEach(i=>i.classList.remove('on'));
-  el.classList.add('on');
+  if(el) el.classList.add('on');
+  if(_galeria.id===id){ const k=_galeria.fotos.indexOf(n); if(k>=0) _galeria.i=k; }
+  const c=document.getElementById('galeria-contador'); if(c) c.textContent=(_galeria.i+1)+' / '+_galeria.fotos.length;
 }
+function passoFoto(d){
+  const g=_galeria; if(!g.id||g.fotos.length<2) return;
+  g.i=(g.i+d+g.fotos.length)%g.fotos.length;
+  const n=g.fotos[g.i];
+  const thumbs=[...document.querySelectorAll('.galeria-thumbs img')];
+  trocarFoto(g.id,n,thumbs.find(t=>t.getAttribute('onclick')&&t.getAttribute('onclick').includes(','+n+','))||null);
+}
+function prepararGaleria(id,fotos){
+  _galeria={ id, fotos:fotos||[], i:0 };
+  const box=document.getElementById('galeria-principal'); if(!box||_galeria.fotos.length<2) return;
+  let x0=null;
+  box.addEventListener('touchstart',e=>{ x0=e.touches[0].clientX; },{passive:true});
+  box.addEventListener('touchend',e=>{ if(x0===null) return; const dx=e.changedTouches[0].clientX-x0; x0=null; if(Math.abs(dx)>40) passoFoto(dx<0?1:-1); },{passive:true});
+}
+document.addEventListener('keydown',e=>{
+  if(!document.getElementById('galeria-contador')) return;
+  if(/INPUT|TEXTAREA|SELECT/.test((document.activeElement||{}).tagName||'')) return;
+  if(e.key==='ArrowRight') passoFoto(1); else if(e.key==='ArrowLeft') passoFoto(-1);
+});
 
 function rotear(){
   const hash = location.hash || '#/estoque';
