@@ -329,6 +329,13 @@ exports.mercadoLivreCreditosVer=onRequest({region:'southamerica-east1',timeoutSe
    WhatsApp). Roda sob demanda (gestor) e todo dia como vigia. */
 const WHATS_ANTIGO='99938679';
 const EVA={area_code:'47',phone:'992812847'};
+// Troca no texto: 8422 (antigo de anuncios) e 8679 (Milena) -> Eva. Nos anuncios de
+// carro do nosso estoque nao ha "venda seu carro", entao tudo vai pra Eva (regra 10/12).
+function trocarTelefoneTexto(t){
+  return String(t)
+    .replace(/\(?\s*47\s*\)?\s*9?\s?9123[\s.-]?8422/g,'(47) 99281-2847')
+    .replace(/\(?\s*47\s*\)?\s*9?\s?9993[\s.-]?8679/g,'(47) 99281-2847');
+}
 // A busca /users/$ID/items/search devolve 403 pro nosso app (27/10/2026) - os
 // codigos dos anuncios podem vir prontos (idsInformados) ou salvos do ultimo
 // envio (leads_config/ml_oauth.idsAnuncios), que o vigia diario reaproveita.
@@ -351,11 +358,19 @@ async function corrigirContatoAnuncios(simular,idsInformados){
       const num=String(sc[ac]||'')+String(sc[ph]||'');
       if(num.replace(/\D/g,'').endsWith(WHATS_ANTIGO)){sc[ac]=EVA.area_code;sc[ph]=EVA.phone;mudou=true;}
     }
-    if(!mudou){res.push({id,ok:'já estava certo'});continue;}
-    if(simular){res.push({id,titulo:it.title,antes:it.seller_contact,depois:sc});continue;}
-    const r=await fetch(`${API}/items/${id}`,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({seller_contact:sc})});
-    const j=await r.json().catch(()=>({}));
-    res.push({id,titulo:it.title,trocado:r.ok,erro:r.ok?undefined:JSON.stringify(j).slice(0,300)});
+    // 10/12/2026 (Aline): o TEXTO da descricao tambem trazia "WhatsApp (47)9123-8422"
+    // (celular antigo que ninguem olha) ou o da Milena. Troca pelo da Eva no texto.
+    let desc=null,descNova=null;
+    try{desc=await apiML(`/items/${id}/description`,token);}catch(e){desc=null;}
+    const textoAntes=String((desc&&desc.plain_text)||'');
+    if(textoAntes){const t=trocarTelefoneTexto(textoAntes);if(t!==textoAntes)descNova=t;}
+    if(!mudou&&!descNova){res.push({id,ok:'já estava certo'});continue;}
+    if(simular){res.push({id,titulo:it.title,antes:it.seller_contact,depois:sc,descricao:!!descNova});continue;}
+    let r={ok:true},j={};
+    if(mudou){r=await fetch(`${API}/items/${id}`,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({seller_contact:sc})});j=await r.json().catch(()=>({}));}
+    let descOk;
+    if(descNova){const d=await fetch(`${API}/items/${id}/description?api_version=2`,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({plain_text:descNova})});descOk=d.ok;if(!d.ok)j.descricaoErro=String(await d.text().catch(()=>'')).slice(0,200);}
+    res.push({id,titulo:it.title,trocado:mudou?r.ok:undefined,descricaoTrocada:descOk,erro:(r.ok&&descOk!==false)?undefined:JSON.stringify(j).slice(0,300)});
   }
   await refConfig().set({contatoCorrigidoEm:new Date().toISOString(),contatoResultado:`${res.filter(x=>x.trocado).length} trocado(s) de ${ids.length}`},{merge:true});
   return{total:ids.length,res};
