@@ -333,8 +333,8 @@ const EVA={area_code:'47',phone:'992812847'};
 // carro do nosso estoque nao ha "venda seu carro", entao tudo vai pra Eva (regra 10/12).
 function trocarTelefoneTexto(t){
   return String(t)
-    .replace(/\(?\s*47\s*\)?\s*9?\s?9123[\s.-]?8422/g,'(47) 99281-2847')
-    .replace(/\(?\s*47\s*\)?\s*9?\s?9993[\s.-]?8679/g,'(47) 99281-2847');
+    .replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9123[\s.-]?8422/g,'(47) 99281-2847')
+    .replace(/(?:\(\s*)?47\s*\)?\s*9?\s?9993[\s.-]?8679/g,'(47) 99281-2847');
 }
 // A busca /users/$ID/items/search devolve 403 pro nosso app (27/10/2026) - os
 // codigos dos anuncios podem vir prontos (idsInformados) ou salvos do ultimo
