@@ -208,6 +208,9 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
 .det-card{background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r2);padding:22px;margin-bottom:16px;box-shadow:var(--shadow)}
 .det-titulo h1{font-size:23px;font-weight:800}
 .det-titulo h2{font-size:14px;font-weight:400;color:var(--tx2);margin-top:3px}
+.det-compartilhar{display:flex;gap:8px;margin-top:10px}
+.det-compartilhar button{flex:1;padding:11px 8px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:transparent;color:var(--tx);font-weight:700;font-size:13.5px;cursor:pointer;font-family:inherit;transition:all .15s}
+.det-compartilhar button:hover{border-color:var(--red);color:#fff;background:rgba(232,67,30,.12)}
 .det-preco{margin:16px 0;padding:14px 16px;background:var(--greenl);border-radius:var(--r)}
 .det-preco .de{font-size:13px;color:#6a8f78;text-decoration:line-through;display:block}
 .det-preco .por{font-size:27px;font-weight:800;color:var(--green)}
@@ -980,6 +983,10 @@ function renderDetalhe(id){
           </div>
           <div class="det-preco">${fmtPreco(v)}</div>
           <a class="btn-whats" href="https://wa.me/554792812847?text=${msgWhats}" target="_blank">💬 Chamar no WhatsApp</a>
+          <div class="det-compartilhar">
+            <button onclick="compartilharCarro('${v.id}')">📤 Compartilhar este carro</button>
+            <button onclick="copiarLinkCarro('${v.id}',this)">🔗 Copiar link</button>
+          </div>
           ${chameBoxHtml(v)}
           <div class="det-trust">
             <div style="font-weight:800;color:var(--tx);margin-bottom:2px">Diferenciais RT Car</div>
@@ -1002,6 +1009,33 @@ function carregarQrLib(){
   return new Promise((ok,erro)=>{const s=document.createElement('script');
     s.src='https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js';
     s.onload=ok;s.onerror=()=>erro(new Error('QR Code não carregou'));document.head.appendChild(s);});
+}
+// Compartilhar o carro (10/12/2026, pedido da Aline): os vendedores mandam o
+// carro que o cliente perguntou. No celular abre a lista do aparelho
+// (WhatsApp, Instagram...); no computador abre o WhatsApp Web pra escolher o contato.
+function linkCarro(id){ return location.origin + '/#/carro/' + encodeURIComponent(id); }
+function textoCarro(id){
+  const v = ESTOQUE.find(x=>String(x.id)===String(id)) || {};
+  const p = Number(String(v.preco||'').replace(/\D/g,''));
+  const preco = (p>1 && !v.precoOculto) ? ' por R$ ' + p.toLocaleString('pt-BR') : '';
+  // versao as vezes ja' repete marca/modelo ("VolksWagen Saveiro Robust...") - tira a repeticao
+  const esc = s => String(s||'').replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+  let ver = String(v.versao||'');
+  [v.marca, v.marcaOriginal, v.modelo].filter(Boolean).forEach(w=>{ ver = ver.replace(new RegExp('^\\s*'+esc(w)+'\\s+','i'),''); });
+  return `Olha esse ${[v.marca,v.modelo,ver].filter(Boolean).join(' ')}${v.ano?' '+v.ano:''}${preco} na RT Car:`;
+}
+async function compartilharCarro(id){
+  const url = linkCarro(id), texto = textoCarro(id);
+  if (navigator.share && /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent)) {
+    try { await navigator.share({ title: 'RT Car', text: texto, url }); return; } catch(e){ if (e && e.name==='AbortError') return; }
+  }
+  window.open('https://wa.me/?text=' + encodeURIComponent(texto + ' ' + url), '_blank');
+}
+async function copiarLinkCarro(id,btn){
+  const url = linkCarro(id);
+  try { await navigator.clipboard.writeText(url); }
+  catch(e){ const t=document.createElement('textarea'); t.value=url; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); }
+  if (btn){ const o=btn.textContent; btn.textContent='✅ Link copiado'; setTimeout(()=>btn.textContent=o,2000); }
 }
 async function imprimirPreco(id){
   const v = ESTOQUE.find(x=>x.id===id); if(!v) return;
