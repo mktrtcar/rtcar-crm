@@ -380,6 +380,9 @@ function marcaCanon(m){
   return k || String(m).trim();
 }
 const TODAS_MARCAS = Object.keys(MARCA_SLUGS).sort((a,b)=>a.localeCompare(b));
+// So' mostra a logo da marca que tem carro no site agora (10/12/2026, pedido da Aline):
+// marca sem carro fica oculta e aparece sozinha quando entra um carro dela.
+function marcasComCarro(){ return [...new Set(ESTOQUE.map(v=>v.marca).filter(Boolean))].sort((a,b)=>(MARCA_LABEL[a]||a).localeCompare(MARCA_LABEL[b]||b)); }
 const FAIXAS_PRECO = [50000,75000,100000,125000,150000,175000,200000,250000,300000,350000,400000];
 const ORDENACOES = [
   {key:'relevancia', label:'Relevância'},
@@ -730,7 +733,7 @@ function marcasStripHtml(){
     <div class="strip-arrow" onclick="scrollMarcas(-1)">‹</div>
     <div class="marcas-strip" id="marcas-strip">
       <div class="marca-card todas ${filtroMarca===''?'on':''}" onclick="setMarca('')"><span style="font-size:28px">🚗</span><span>Todas</span></div>
-      ${TODAS_MARCAS.map(marcaCardHtml).join('')}
+      ${marcasComCarro().map(marcaCardHtml).join('')}
     </div>
     <div class="strip-arrow" onclick="scrollMarcas(1)">›</div>
   </div>`;
