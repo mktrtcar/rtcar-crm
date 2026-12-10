@@ -531,7 +531,7 @@ const DEPOIMENTOS = [
   { texto: 'Experiência sendo incrível, o carro realmente é novo, estamos curtindo muito, sobre a loja sem palavras, desde o primeiro contato foram extremamente atenciosos, sempre tirando todas as dúvidas, principalmente o Maicon, que está de parabéns pelo atendimento, loja nota 10.', autor: 'Thiago Teixeira', estrelas: 5 },
 ];
 const INFORMACOES = [
-  { titulo: 'Venda seu carro', texto: 'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao: 'Avalie agora →', whatsapp: 'Olá! Quero avaliar meu carro para venda.', numero: '554799938679' },
+  { titulo: 'Venda seu carro', texto: 'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao: 'Avalie agora →', whatsapp: 'Olá! Quero avaliar meu carro para venda.', numero: '554792812847' },
   { titulo: 'Financie seu sonho', texto: 'Trabalhamos com as principais financeiras, isso garante melhores taxas para você!', botao: 'Faça uma simulação →', whatsapp: 'Olá! Quero fazer uma simulação de financiamento.', numero: '554792812847' },
 ];
 let DESTAQUES = [];
@@ -546,11 +546,11 @@ let depoTimer = null;
 // Gravam o contato direto no CRM pela funcao siteContato (webhook-autoconf/site-contato.js):
 // "Venda seu carro" -> lead Compra da Milena; "Prefere que a gente te chame?" -> lead com o carro, Eva chama.
 const FORM_URL='https://southamerica-east1-rtcarprograma.cloudfunctions.net/siteContato';
-const WHATS_VENDA='554799938679';
+const WHATS_VENDA='554792812847'; // 10/12/2026 Aline: tudo para a Eva (antes Milena 99993-8679)
 (function(){ try{ const q=new URLSearchParams(location.search); const u=['utm_source','utm_medium','utm_campaign'].map(k=>q.get(k)).filter(Boolean).join(' / ');
   if(u) sessionStorage.setItem('rt_utm',u); else if(!sessionStorage.getItem('rt_utm')&&document.referrer&&!document.referrer.includes(location.host)) sessionStorage.setItem('rt_utm','veio de '+new URL(document.referrer).hostname);
 }catch(e){} })();
-function ehCardVenda(c){ return /venda/i.test(c.titulo||'')||String(c.numero||'')===WHATS_VENDA; }
+function ehCardVenda(c){ return /venda/i.test(c.titulo||''); } // 10/12: so' pelo titulo (o numero agora e' o mesmo da Eva em todos os cards)
 function _fmMascTel(el){ const d=el.value.replace(/\D/g,'').slice(0,11); el.value=d.length>6?`(${d.slice(0,2)}) ${d.slice(2,d.length-4)}-${d.slice(-4)}`:(d.length>2?`(${d.slice(0,2)}) ${d.slice(2)}`:d); }
 async function _fmEnviar(dados){
   dados.utm=sessionStorage.getItem('rt_utm')||''; dados.pagina=location.href;

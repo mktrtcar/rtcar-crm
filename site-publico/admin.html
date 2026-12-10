@@ -887,7 +887,7 @@ let informacoesCache = [];
 async function carregarInformacoes(){
   const snap = await db.collection('site_config').doc('informacoes').get();
   informacoesCache = (snap.exists && snap.data().cards) || [
-    { titulo:'Venda seu carro', texto:'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao:'Avalie agora →', whatsapp:'Olá! Quero avaliar meu carro para venda.', numero:'554799938679' },
+    { titulo:'Venda seu carro', texto:'Solicite a avaliação do seu carro online, no conforto da sua casa.', botao:'Avalie agora →', whatsapp:'Olá! Quero avaliar meu carro para venda.', numero:'554792812847' },
     { titulo:'Financie seu sonho', texto:'Trabalhamos com as principais financeiras, isso garante melhores taxas para você!', botao:'Faça uma simulação →', whatsapp:'Olá! Quero fazer uma simulação de financiamento.', numero:'554791238422' },
   ];
   renderInformacoes();
@@ -901,7 +901,7 @@ function renderInformacoes(){
         <div class="field"><label>Texto do botão</label><input value="${c.botao||''}" onchange="editarInformacao(${i},'botao',this.value)"></div>
         <div class="field"><label>Mensagem do WhatsApp</label><input value="${c.whatsapp||''}" onchange="editarInformacao(${i},'whatsapp',this.value)"></div>
       </div>
-      <div class="field"><label>Número do WhatsApp (DDI+DDD+número, só dígitos)</label><input value="${c.numero||''}" placeholder="Ex: 554799938679" onchange="editarInformacao(${i},'numero',this.value)"></div>
+      <div class="field"><label>Número do WhatsApp (DDI+DDD+número, só dígitos)</label><input value="${c.numero||''}" placeholder="Ex: 554792812847" onchange="editarInformacao(${i},'numero',this.value)"></div>
     </div>`).join('');
 }
 function editarInformacao(i, campo, valor){ informacoesCache[i][campo] = valor; salvarInformacoes(); }
