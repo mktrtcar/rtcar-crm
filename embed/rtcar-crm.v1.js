@@ -108,6 +108,9 @@ const ORIGENS_MILENA=['Marketing Compra','Prospecção Compra'];
 function canalCompraMilena(l){return l&&l.origem==='Compra'&&ORIGENS_MILENA.includes(l.origemCanal)?l.origemCanal:'';}
 function ehMarketingCompra(l){return canalCompraMilena(l)==='Marketing Compra';}
 function ehProspeccaoCompra(l){return canalCompraMilena(l)==='Prospecção Compra';}
+/* Troca (11/12/2026): cliente da Milena (lead de Compra novo) compra um carro nosso -> a Milena fecha a COMPRA
+   no lead dela e clica Replicar -> vendedor. A Milena ganha 1 compra; o vendedor replicado ganha 1 VENDA. */
+function compraComVendaReplicada(l){return!!canalCompraMilena(l)&&!!l.captadorReplicado&&l.captadorReplicado!==(l.captador||l.by);}
 function tipoOrigem(o){if(ORIGENS_MK.marketing.includes(o))return'marketing';if(ORIGENS_MK.compra.includes(o))return'compra';return'outros';}
 // Repasse (vendido pra outro lojista/atacado, nao pro consumidor final) pode
 // ser marcado de duas formas: origem "Repasse" escolhida direto no lead (pedido
@@ -1891,7 +1894,8 @@ function statsGeralIntervalo(iniISO,fimISO){
   // vendedores (pedido da Aline, 08/09/2026) - o total geral continua
   // contando o negocio uma vez so, so o detalhamento por vendedor credita os 2.
   const vendasPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&l.origem!=='Compra'&&!ehRepasse(l)&&!ehConsignado(l)).forEach(l=>{const v=quemVendeu(l);vendasPorVendedor[v]=(vendasPorVendedor[v]||0)+1;if(replicaContaVenda(l))vendasPorVendedor[l.captadorReplicado]=(vendasPorVendedor[l.captadorReplicado]||0)+1;});
-  const comprasPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&l.origem==='Compra').forEach(l=>{const v=quemComprou(l);comprasPorVendedor[v]=(comprasPorVendedor[v]||0)+1;if(l.captadorReplicado)comprasPorVendedor[l.captadorReplicado]=(comprasPorVendedor[l.captadorReplicado]||0)+1;});G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&replicaCompraTroca(l)).forEach(()=>{comprasPorVendedor.Milena=(comprasPorVendedor.Milena||0)+1;});
+  G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&compraComVendaReplicada(l)).forEach(l=>{vendasPorVendedor[l.captadorReplicado]=(vendasPorVendedor[l.captadorReplicado]||0)+1;});
+  const comprasPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&l.origem==='Compra').forEach(l=>{const v=quemComprou(l);comprasPorVendedor[v]=(comprasPorVendedor[v]||0)+1;if(l.captadorReplicado&&!compraComVendaReplicada(l))comprasPorVendedor[l.captadorReplicado]=(comprasPorVendedor[l.captadorReplicado]||0)+1;});G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&replicaCompraTroca(l)).forEach(()=>{comprasPorVendedor.Milena=(comprasPorVendedor.Milena||0)+1;});
   const repassesPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&ehRepasse(l)).forEach(l=>{const v=quemVendeu(l);repassesPorVendedor[v]=(repassesPorVendedor[v]||0)+1;if(replicaContaVenda(l))repassesPorVendedor[l.captadorReplicado]=(repassesPorVendedor[l.captadorReplicado]||0)+1;});
   const totalRepasses=Object.values(repassesPorVendedor).reduce((a,b)=>a+b,0);
   const consignadosPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&ehConsignado(l)).forEach(l=>{const v=quemVendeu(l);consignadosPorVendedor[v]=(consignadosPorVendedor[v]||0)+1;if(replicaContaVenda(l))consignadosPorVendedor[l.captadorReplicado]=(consignadosPorVendedor[l.captadorReplicado]||0)+1;});
@@ -2245,7 +2249,7 @@ function abrirDrill(tipo,chave,iniISO,fimISO){
     // (lead "replicado" conta pros 2 vendedores) - sem incluir aqui, o
     // numero do resumo nao batia com a lista (ex: mostrava 2 mas a lista
     // só trazia 1 - achado pela Aline, 18/09/2026, caso da Milena).
-    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&l.origem!=='Compra'&&!ehRepasse(l)&&!ehConsignado(l)&&(quemVendeu(l)===chave||(l.captadorReplicado===chave&&replicaContaVenda(l))))
+    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&((l.origem!=='Compra'&&!ehRepasse(l)&&!ehConsignado(l)&&(quemVendeu(l)===chave||(l.captadorReplicado===chave&&replicaContaVenda(l))))||(compraComVendaReplicada(l)&&l.captadorReplicado===chave)))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',l.origem||'',fmtV(l)]);
     colunas=['Cliente','Veículo','Origem','Valor'];
   }else if(tipo==='consignadoVendedor'){
@@ -2260,7 +2264,7 @@ function abrirDrill(tipo,chave,iniISO,fimISO){
     colunas=['Cliente','Veículo','Vendedor','Valor'];
   }else if(tipo==='comprasVendedor'){
     titulo=`Compras — ${chave}`;
-    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&((l.origem==='Compra'&&(quemComprou(l)===chave||l.captadorReplicado===chave))||(chave==='Milena'&&replicaCompraTroca(l))))
+    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&((l.origem==='Compra'&&(quemComprou(l)===chave||(l.captadorReplicado===chave&&!compraComVendaReplicada(l))))||(chave==='Milena'&&replicaCompraTroca(l))))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',fmtV(l)]);
     colunas=['Cliente','Veículo','Valor'];
   }else if(tipo==='repasseVendedor'){
