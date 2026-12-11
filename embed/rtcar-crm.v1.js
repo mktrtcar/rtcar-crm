@@ -100,6 +100,14 @@ const ORIGENS_MK={
   outros:['Passante','Loja','Evento Externo','My Business','Outra','Carteira','Prospecção','Indicação','Recompra','BV','Repasse','Consignado'] // Consignado/Compra continuam aqui so' pra contagens - no cadastro sao escolhidos em 'Tipo de negociacao' (20/10/2026)
 };
 const TODAS_ORIGENS=[...ORIGENS_MK.marketing,...ORIGENS_MK.compra,...ORIGENS_MK.outros];
+/* 11/12/2026 (Marcela/Rafael): a Milena so' escolhe 2 origens nos leads dela - 'Marketing Compra' ou
+   'Prospecção Compra'. Fica gravado em origemCanal (origem continua 'Compra'). Marketing Compra conta no
+   Marketing (leads + compra fechada no quadro de Vendas com '(compra)'); Prospecção Compra vai pra Outros.
+   Leads antigos (sem esses canais) seguem contando como antes. */
+const ORIGENS_MILENA=['Marketing Compra','Prospecção Compra'];
+function canalCompraMilena(l){return l&&l.origem==='Compra'&&ORIGENS_MILENA.includes(l.origemCanal)?l.origemCanal:'';}
+function ehMarketingCompra(l){return canalCompraMilena(l)==='Marketing Compra';}
+function ehProspeccaoCompra(l){return canalCompraMilena(l)==='Prospecção Compra';}
 function tipoOrigem(o){if(ORIGENS_MK.marketing.includes(o))return'marketing';if(ORIGENS_MK.compra.includes(o))return'compra';return'outros';}
 // Repasse (vendido pra outro lojista/atacado, nao pro consumidor final) pode
 // ser marcado de duas formas: origem "Repasse" escolhida direto no lead (pedido
@@ -1821,13 +1829,14 @@ function statsGeralIntervalo(iniISO,fimISO){
   // Compra entra somada dentro dos leads de Marketing nesse dashboard
   // (a pedido da Aline, 02/09/2026: "compra é do marketing").
   const leadsPorCanalMkt={};ORIGENS_MK.marketing.forEach(o=>{leadsPorCanalMkt[o]=leadsNoPeriodo.filter(l=>l.origem===o).length;});
-  const leadsCompra=leadsNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)).length;
+  const leadsCompra=leadsNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)&&!canalCompraMilena(l)).length;
   leadsPorCanalMkt['Compra']=leadsCompra;
+  leadsPorCanalMkt['Marketing Compra']=leadsNoPeriodo.filter(ehMarketingCompra).length;
   const totalLeadsMkt=Object.values(leadsPorCanalMkt).reduce((a,b)=>a+b,0);
   const leadsPassanteLojaEvento=leadsNoPeriodo.filter(l=>['Passante','Loja','Evento Externo'].includes(l.origem)).length;
   const leadsMyBusinessOutra=leadsNoPeriodo.filter(l=>['My Business','Outra'].includes(l.origem)).length;
-  const leadsCarteiraProspIndic=leadsNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)).length;
-  const totalLeadsOutros=leadsNoPeriodo.filter(l=>ORIGENS_MK.outros.includes(l.origem)).length;
+  const leadsCarteiraProspIndic=leadsNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)||ehProspeccaoCompra(l)).length;
+  const totalLeadsOutros=leadsNoPeriodo.filter(l=>ORIGENS_MK.outros.includes(l.origem)||ehProspeccaoCompra(l)).length;
   // Leads cuja origem nao bate com NENHUM nome conhecido (nem apos a
   // normalizacao de maiusculas/espaco em fbListLeads) - em vez de sumir
   // silenciosamente da contagem por canal, ficam visiveis aqui pra dar pra
@@ -1840,13 +1849,14 @@ function statsGeralIntervalo(iniISO,fimISO){
   // so no "Dashboard por Filtro" (ver leadChegouNoPeriodo acima).
   const leadsChegaramNoPeriodo=G.mk.leads.filter(l=>leadChegouNoPeriodo(l,iniISO,fimISO));
   const leadsPorCanalMktChegada={};ORIGENS_MK.marketing.forEach(o=>{leadsPorCanalMktChegada[o]=leadsChegaramNoPeriodo.filter(l=>l.origem===o).length;});
-  const leadsCompraChegada=leadsChegaramNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)).length;
+  const leadsCompraChegada=leadsChegaramNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)&&!canalCompraMilena(l)).length;
   leadsPorCanalMktChegada['Compra']=leadsCompraChegada;
+  leadsPorCanalMktChegada['Marketing Compra']=leadsChegaramNoPeriodo.filter(ehMarketingCompra).length;
   const totalLeadsMktChegada=Object.values(leadsPorCanalMktChegada).reduce((a,b)=>a+b,0);
   const leadsPassanteLojaEventoChegada=leadsChegaramNoPeriodo.filter(l=>['Passante','Loja','Evento Externo'].includes(l.origem)).length;
   const leadsMyBusinessOutraChegada=leadsChegaramNoPeriodo.filter(l=>['My Business','Outra'].includes(l.origem)).length;
-  const leadsCarteiraProspIndicChegada=leadsChegaramNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)).length;
-  const totalLeadsOutrosChegada=leadsChegaramNoPeriodo.filter(l=>ORIGENS_MK.outros.includes(l.origem)).length;
+  const leadsCarteiraProspIndicChegada=leadsChegaramNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)||ehProspeccaoCompra(l)).length;
+  const totalLeadsOutrosChegada=leadsChegaramNoPeriodo.filter(l=>ORIGENS_MK.outros.includes(l.origem)||ehProspeccaoCompra(l)).length;
   const leadsNaoMapeadosChegada=leadsChegaramNoPeriodo.filter(l=>!TODAS_ORIGENS.includes(l.origem));
   const totalLeadsNaoMapeadosChegada=leadsNaoMapeadosChegada.length;
 
@@ -1887,6 +1897,7 @@ function statsGeralIntervalo(iniISO,fimISO){
   const consignadosPorVendedor={};G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&ehConsignado(l)).forEach(l=>{const v=quemVendeu(l);consignadosPorVendedor[v]=(consignadosPorVendedor[v]||0)+1;if(replicaContaVenda(l))consignadosPorVendedor[l.captadorReplicado]=(consignadosPorVendedor[l.captadorReplicado]||0)+1;});
   const totalConsignados=Object.values(consignadosPorVendedor).reduce((a,b)=>a+b,0);
   const totalVendasMkt=Object.values(vendasMktPorCanal).reduce((a,b)=>a+b,0);
+  const comprasMkt=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodo(l)&&ehMarketingCompra(l)).length;
   const totalVendasOutros=Object.values(vendasOutrosPorCanal).reduce((a,b)=>a+b,0);
   const totalVendasVendedor=Object.values(vendasPorVendedor).reduce((a,b)=>a+b,0);
 
@@ -1895,7 +1906,7 @@ function statsGeralIntervalo(iniISO,fimISO){
     leadsPorCanalMktChegada,totalLeadsMktChegada,leadsPassanteLojaEventoChegada,leadsMyBusinessOutraChegada,leadsCarteiraProspIndicChegada,totalLeadsOutrosChegada,leadsCompraChegada,
     leadsNaoMapeadosChegada,totalLeadsNaoMapeadosChegada,
     npsInd,visitas1ano,visitas2anos,visitasMkt,visitasOutras,agendamento,agendamentoCompra,
-    vendasMktPorCanal,totalVendasMkt,vendasOutrosPorCanal,totalVendasOutros,vendasCompra,vendasPorVendedor,comprasPorVendedor,totalVendasVendedor,repassesPorVendedor,totalRepasses,consignadosPorVendedor,totalConsignados};
+    vendasMktPorCanal,totalVendasMkt,comprasMkt,vendasOutrosPorCanal,totalVendasOutros,vendasCompra,vendasPorVendedor,comprasPorVendedor,totalVendasVendedor,repassesPorVendedor,totalRepasses,consignadosPorVendedor,totalConsignados};
 }
 function statsGeralDoDia(offset=0){
   const diaISO=hojeISOlocal(offset);
@@ -2189,23 +2200,23 @@ function abrirDrill(tipo,chave,iniISO,fimISO){
   let titulo='',itens=[],colunas=[];
   if(tipoBase==='leadsCanal'){
     titulo=`Leads — ${chave}${sufTitulo}`;
-    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&l.origem===chave)
+    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(chave==='Marketing Compra'?ehMarketingCompra(l):(l.origem===chave&&!(chave==='Compra'&&canalCompraMilena(l)))))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',vendedorLead(l)]);
     colunas=['Cliente','Veículo','Vendedor'];
   }else if(tipoBase==='leadsGrupoOutros'){
     const origens=GRUPOS_OUTROS_REL[chave]||[];
     titulo=`Leads — ${origens.join(' + ')}${sufTitulo}`;
-    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&origens.includes(l.origem))
+    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(origens.includes(l.origem)||(chave==='carteira'&&ehProspeccaoCompra(l))))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',l.origem||'',vendedorLead(l)]);
     colunas=['Cliente','Veículo','Origem','Vendedor'];
   }else if(tipoBase==='leadsTotalMkt'){
     titulo='Leads — Total Marketing (inclui Compra)'+sufTitulo;
-    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(tipoOrigem(l.origem)==='marketing'||tipoOrigem(l.origem)==='compra'))
+    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(tipoOrigem(l.origem)==='marketing'||tipoOrigem(l.origem)==='compra')&&!ehProspeccaoCompra(l))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',l.origem||'',vendedorLead(l)]);
     colunas=['Cliente','Veículo','Origem','Vendedor'];
   }else if(tipoBase==='leadsTotalOutros'){
     titulo='Leads — Total Outros Canais'+sufTitulo;
-    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&tipoOrigem(l.origem)==='outros')
+    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(tipoOrigem(l.origem)==='outros'||ehProspeccaoCompra(l)))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',l.origem||'',vendedorLead(l)]);
     colunas=['Cliente','Veículo','Origem','Vendedor'];
   }else if(tipoBase==='leadsNaoMapeados'){
@@ -2215,13 +2226,13 @@ function abrirDrill(tipo,chave,iniISO,fimISO){
     colunas=['Cliente','Veículo','Origem (como veio)','Vendedor'];
   }else if(tipo==='vendasCanal'){
     titulo=`Vendas — ${chave}`;
-    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&l.origem===chave&&!ehRepasse(l)&&!ehConsignado(l))
+    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&(chave==='Marketing Compra'?ehMarketingCompra(l):(l.origem===chave&&!ehRepasse(l)&&!ehConsignado(l))))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',quemVendeu(l),fmtV(l)]);
     colunas=['Cliente','Veículo','Vendedor','Valor'];
   }else if(tipo==='vendasTotalMkt'){
     titulo='Vendas — Total Marketing';
-    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&tipoOrigem(l.origem)==='marketing'&&!ehRepasse(l)&&!ehConsignado(l))
-      .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',l.origem||'',quemVendeu(l),fmtV(l)]);
+    itens=G.mk.leads.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO)&&((tipoOrigem(l.origem)==='marketing'&&!ehRepasse(l)&&!ehConsignado(l))||ehMarketingCompra(l)))
+      .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',ehMarketingCompra(l)?'Marketing Compra (compra)':(l.origem||''),quemVendeu(l),fmtV(l)]);
     colunas=['Cliente','Veículo','Origem','Vendedor','Valor'];
   }else if(tipo==='vendasTotalOutros'){
     titulo='Vendas — Total Outros Canais';
@@ -2415,7 +2426,7 @@ function geralCorpoHtml(st,tituloIndicadores,iniISO,fimISO,porChegada){
       <div>
         <div class="rel-section-title" style="margin-bottom:6px"><i class="ti ti-cash"></i> Vendas</div>
         <div class="geral-vendas-grid">
-          ${geralListaCanalCard('Vendas · Marketing','✅',st.vendasMktPorCanal,st.totalVendasMkt,'#1a6b3c',false,k=>`abrirDrill('vendasCanal','${k}',${p})`,`abrirDrill('vendasTotalMkt',null,${p})`,'total')}
+          ${geralListaCanalCard('Vendas · Marketing','✅',st.comprasMkt?{...st.vendasMktPorCanal,'Marketing Compra':st.comprasMkt+' (compra)'}:st.vendasMktPorCanal,st.comprasMkt?`${st.totalVendasMkt+st.comprasMkt} (${st.totalVendasMkt} venda${st.totalVendasMkt===1?'':'s'} + ${st.comprasMkt} compra${st.comprasMkt===1?'':'s'})`:st.totalVendasMkt,'#1a6b3c',false,k=>`abrirDrill('vendasCanal','${k}',${p})`,`abrirDrill('vendasTotalMkt',null,${p})`,'total')}
           ${geralListaCanalCard('Vendas · Outros Canais','✅',st.vendasOutrosPorCanal,st.totalVendasOutros,'#1a6b3c',false,k=>`abrirDrill('vendasCanal','${k}',${p})`,`abrirDrill('vendasTotalOutros',null,${p})`,'total')}
           ${geralListaCanalCard('Repasses','🔁',st.repassesPorVendedor,st.totalRepasses,'#6b3db8',false,k=>`abrirDrill('repasseVendedor','${k}',${p})`,`abrirDrill('repasseTotal',null,${p})`)}
           ${geralListaCanalCard('Consignados','📦',st.consignadosPorVendedor,st.totalConsignados,'#0f7a6b',false,k=>`abrirDrill('consignadoVendedor','${k}',${p})`,`abrirDrill('consignadoTotal',null,${p})`)}
@@ -4301,6 +4312,7 @@ async function salvarLead(){
   const tipoNegForm=(document.getElementById('f-tipo-neg')||{}).value||'venda';
   if(!nome){toast('Informe o nome','red');return;}if(!tel){toast('Informe o telefone','red');return;}
   if(!canalForm||(canalForm==='__semcanal'&&tipoNegForm==='venda')){toast('Selecione a origem','red');return;}
+  if(ORIGENS_MILENA.includes(canalForm)&&tipoNegForm==='venda'){toast('Marketing Compra / Prospecção Compra: o Tipo de negociação tem que ser Compra','red',6000);return;}
   const _leadAntOrig=G.mk.editandoId?G.mk.leads.find(x=>x.id===G.mk.editandoId):null;
   const _travaOrigem=!!(_leadAntOrig&&_leadAntOrig.origem)&&!isMaster(); // 30/11/2026: so' master muda a origem
   const origem=_travaOrigem?_leadAntOrig.origem:(tipoNegForm==='compra'?'Compra':tipoNegForm==='consignacao'?'Consignado':canalForm);
@@ -4720,6 +4732,12 @@ function prepararTipoLead(l){
   let canal=l?l.origem||'':'';
   if(l&&['Compra','Consignado'].includes(l.origem))canal=(l.origemCanal&&!['Compra','Consignado'].includes(l.origemCanal))?l.origemCanal:'__semcanal';
   if(canal==='__semcanal'){const o=document.createElement('option');o.value='__semcanal';o.textContent='(canal não informado)';sel.appendChild(o);}
+  // 11/12/2026 (Marcela/Rafael): Milena (coordenadora) em lead NOVO so' escolhe Marketing Compra ou Prospecção Compra
+  if(sel._htmlOriginal===undefined)sel._htmlOriginal=sel.innerHTML;
+  const soMilena=G.user?.r==='coordenadora'&&!(l&&l.origem);
+  if(soMilena){sel.innerHTML='<option value="">Selecione...</option>'+ORIGENS_MILENA.map(o=>`<option>${o}</option>`).join('');const tn0=document.getElementById('f-tipo-neg');if(tn0&&tn0.value==='venda'){tn0.value='compra';const cap=document.getElementById('f-captador');if(cap&&!cap.value)cap.value=G.user.n;atualizarCamposOrigemLead();}}
+  else if(sel.querySelector('option')&&[...sel.options].every(o=>!o.value||ORIGENS_MILENA.includes(o.value))){sel.innerHTML=sel._htmlOriginal;[...sel.querySelectorAll('option')].forEach(o=>{if(['Compra','Consignado','__semcanal'].includes(o.value||o.textContent))o.remove();});if(canal==='__semcanal'){const o=document.createElement('option');o.value='__semcanal';o.textContent='(canal não informado)';sel.appendChild(o);}}
+  if(canal&&ORIGENS_MILENA.includes(canal)&&![...sel.options].some(o=>o.value===canal)){const o=document.createElement('option');o.value=canal;o.textContent=canal;sel.appendChild(o);}
   sel.value=canal;
   /* 30/11/2026 (Aline): depois que o lead entra, a ORIGEM (canal) e o tipo de negociacao
      ficam travados - so' master muda. Evita venda contada no canal errado. */
