@@ -523,7 +523,7 @@ function renderKanbanMk(cnt){
   const [inicioMesAtual,fimMesAtual]=inicioFimMesAtual();
   COLS_MK.filter(col=>!(escondeColunaIA()&&col.id==='ia')&&!colunaOculta(col.id)).forEach(col=>{
     const leads=col.id==='vendido'
-      ?mkLeadsFiltrados().filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,inicioMesAtual,fimMesAtual))
+      ?mkLeadsFiltrados().filter(l=>l.st==='vendido'&&((G.mk.filtroDataInicio||G.mk.filtroDataFim)||vendaNoPeriodoISO(l,inicioMesAtual,fimMesAtual))) // 11/12/2026 (Aline): com datas no filtro, a coluna Venda segue as datas (ex.: novembro); sem datas, so' o mes atual
       :mkLeadsFiltrados().filter(l=>l.st===col.id);
     const div=document.createElement('div');div.className='kb-col';
     const head=document.createElement('div');head.className='kb-col-head';
