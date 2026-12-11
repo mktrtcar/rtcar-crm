@@ -1340,6 +1340,10 @@ function vendedorAgiuDesde(lead, desdeISO) {
 }
 async function getLeadsParaRepassar() {
   if (!lojaAberta()) return [];
+  // 11/12/2026 (Aline): repasse de 2h DESLIGADO ate' conversar com os vendedores.
+  // Religa com leads_config/rodizio.repasse2h = true (sem precisar reiniciar a Eva).
+  const cfgRod = await fbGet('leads_config', 'rodizio').catch(() => null);
+  if (!cfgRod || cfgRod.repasse2h !== true) return [];
   const leads = (await fbList('leads')).filter((l) => l.st === 'atendimento'); // usa o cache compartilhado do ciclo
   return leads.filter((l) => {
     if (!RODIZIO_VENDEDORES.includes(l.captador) || !l.notificacaoVendedorEm || l.origem === 'Teste') return false;
