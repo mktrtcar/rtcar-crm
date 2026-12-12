@@ -694,8 +694,7 @@ function renderMarketing(){
       <div class="tb-tab${view==='kanban'?' on':''}" onclick="__G().mk.view='kanban';renderMarketing()"><i class="ti ti-layout-kanban"></i> Funil</div>
       <div class="tb-tab${view==='lista'?' on':''}" onclick="__G().mk.view='lista';renderMarketing()"><i class="ti ti-list"></i> Lista</div>
       <div class="tb-tab${view==='rel'?' on':''}" onclick="__G().mk.view='rel';renderMarketing()"><i class="ti ti-chart-bar"></i> Relatórios</div>
-      ${!isSeller()&&!isAssistente()?`<div class="tb-tab${view==='visitas'?' on':''}" onclick="__G().mk.view='visitas';renderMarketing()"><i class="ti ti-walk"></i> Relacionamento</div>
-      <div class="tb-tab${view==='kpis'?' on':''}" onclick="__G().mk.view='kpis';renderMarketing()"><i class="ti ti-target-arrow"></i> KPIs</div>`:''}
+      ${!isSeller()&&!isAssistente()?`<div class="tb-tab${view==='visitas'?' on':''}" onclick="__G().mk.view='visitas';renderMarketing()"><i class="ti ti-walk"></i> Relacionamento</div>`:''}<!-- 12/12/2026 (Aline): aba KPIs removida - a Milena ja' tem o painel proprio -->
     </div>
     <div class="tb-spacer"></div>
     <div class="tb-filters-inline">
@@ -729,7 +728,6 @@ function renderMarketing(){
   else if(view==='lista') renderListaMk(cnt);
   // Relacionamento e KPIs: so' Milena e gerencia (pedido da Aline, 06/10/2026).
   else if(view==='visitas'&&!isSeller()&&!isAssistente()) renderVisitasDashboard(cnt,'','');
-  else if(view==='kpis'&&!isSeller()&&!isAssistente()) renderKpisMilena(cnt);
   else if(view==='visitas'||view==='kpis'){G.mk.view='hoje';renderDashboardHoje(cnt);}
   else renderRelatoriosMk(cnt);
   if((view==='hoje'||view==='kanban')&&isManager())avisoLeadsSemWhatsapp(cnt);
