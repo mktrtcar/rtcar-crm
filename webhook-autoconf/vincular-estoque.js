@@ -86,6 +86,15 @@ function dadosDoSistema(depois,camposBloqueados,atual){
   const extras={ano:[depois.anoFabricacao,depois.anoModelo].filter(Boolean).join('/'),km:String(depois.km||'').replace(/\D/g,''),cor:atual?.cor?'':String(depois.cor||'').trim()};
   Object.entries(extras).forEach(([k,v])=>{if(v&&!camposBloqueados.includes(k))dados[k]=v;});
   if(!camposBloqueados.includes('preco'))dados.preco=precoDoSistema(depois.preco);
+  /* 12/12/2026 (Aline): toda vez que o preco BAIXA no sistema, o site mostra "de R$ X por R$ Y"
+     (o "de" e' o preco que estava no site). Se o preco voltar a subir ate' o "de" ou acima, o "de" sai.
+     "de" digitado a mao no admin (camposBloqueados) nao e' tocado. */
+  if(dados.preco!==undefined&&!camposBloqueados.includes('precoDe')&&atual){
+    const num=x=>{const n=Number(String(x??'').replace(/[^\d]/g,''));return n>1?n:0;};
+    const novo=num(dados.preco),antigo=num(atual.preco),deAtual=num(atual.precoDe);
+    if(novo&&antigo&&novo<antigo){dados.precoDe=Math.max(antigo,deAtual);dados.precoDeEm=new Date().toISOString();}
+    else if(novo&&deAtual&&novo>=deAtual){dados.precoDe='';}
+  }
   // Contrato 1.2: evId (identidade fixa do carro), status do sistema (etiqueta
   // "EM PREPARAÇÃO" no site) e alerta de preco <= FIPE (aviso no admin).
   if(depois.evId)dados.evId=depois.evId;
