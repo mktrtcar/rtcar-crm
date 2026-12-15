@@ -131,7 +131,7 @@ exports.webmotorsStatus=onRequest({region:'southamerica-east1',cors:true,secrets
     try{planos=blocosWM(await chamarWM('ObterModalidade',''),'ModalidadeWM').map(x=>({codigo:tagWM(x,'CodigoModalidade'),nome:tagWM(x,'Descricao'),tipo:tagWM(x,'TipoAnuncio'),total:tagWM(x,'QuantidadeAnunciosTotal'),usados:tagWM(x,'QuantidadeAnuncios'),fotos:tagWM(x,'PermiteFoto')}));}
     catch(e){planos=[{erro:e.message}];}
     const nossos={};
-    (await db.collection('webmotors_anuncios').get()).docs.forEach(d=>{const x=d.data();nossos[d.id]={codigo:x.codigo||'',status:x.status||'',erro:x.erro||'',ultimoEnvio:x.ultimoEnvio||'',fotos:x.fotos||0};});
+    (await db.collection('webmotors_anuncios').get()).docs.forEach(d=>{const x=d.data();nossos[d.id]={codigo:x.codigo||'',status:x.status||'',erro:x.erro||'',ultimoEnvio:x.ultimoEnvio||'',fotos:x.fotos||0,modalidade:x.modalidade||''};});
     res.json({conectado:true,anuncios,planos,nossos,amostra:req.query.amostra?(brutos[0]||xml.slice(0,2000)):undefined});
   }catch(e){console.error('webmotorsStatus',e);res.status(e.status||500).json({erro:e.message});}
 });
@@ -177,90 +177,146 @@ function anuncioXml(a){
   return '<pAnuncio>'+campos.filter(c=>a[c]!==undefined&&a[c]!==''&&a[c]!==null).map(c=>`<${c}>${xmlEsc(a[c])}</${c}>`).join('')+'</pAnuncio>';
 }
 
+/* 14/12/2026: o corpo virou publicarWM(v,email), usado pela tela (webmotorsPublicar) e pela
+   rotina de preco automatico (webmotorsPrecoAuto). Guarda tambem a modalidade (plano) quando
+   ela e' conhecida (veio no pedido ou e' inclusao nova); sem v.modalidade usa a guardada.
+   v.exigirRetornoOk (rotina automatica): AlterarCarro com CodigoRetorno diferente de 500 = erro,
+   e ai' nao grava nada (o preco antigo fica e tenta de novo na proxima). */
+const erroWM=(msg,status,extra)=>Object.assign(new Error(msg),{status:status||500},extra||{});
+async function publicarWM(v,email){
+  const chave=placaWM(v.placa);
+  if(chave.length!==7)throw erroWM('Placa inválida',400);
+  const site=await siteDoCarroWM(v);
+  const preco=precoNumWM(v.preco||(site&&site.preco));
+  const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))];
+  const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||'').replace(/\D/g,'');
+  const anoFab=String(v.anoFabricacao||String((site&&site.ano)||'').split('/')[0]||anoModelo).replace(/\D/g,'');
+  const falta=[];
+  if(!(preco>1))falta.push('preço');
+  // 04/12/2026 (regra da Aline): na Webmotors so' carro a partir de R$ 100 mil
+  else if(preco<WM_PRECO_MINIMO)throw erroWM('Webmotors: só anunciamos carros a partir de R$ 100.000 (este está R$ '+preco.toLocaleString('pt-BR')+').',422);
+  if(!fotos.length)falta.push('fotos no site');
+  if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão da Webmotors');
+  if(!anoModelo)falta.push('ano');
+  if(falta.length)throw erroWM('Faltam dados: '+falta.join(', '),422);
+  const listas=(await db.collection('webmotors_config').doc('listas').get()).data()||{};
+  const cor=acharNaLista(listas.cores||[],v.cor||(site&&site.cor));
+  const cambio=acharNaLista(listas.cambios||[],v.cambio||(site&&site.cambio));
+  // nomes do nosso site -> nomes da Webmotors (Flex = "Gasolina e alcool", Hibrido = "Gasolina e eletrico")
+  const SIN_COMB={flex:'gasolina e alcool','alcool e gasolina':'gasolina e alcool','gasolina e alcool':'gasolina e alcool',etanol:'alcool',hibrido:'gasolina e eletrico','hibrido plug-in':'gasolina e eletrico','gasolina e eletrico':'gasolina e eletrico',eletrico:'eletrico',gnv:'gasolina e gas natural'};
+  const combSite=normWM(v.combustivel||(site&&site.combustivel));
+  const comb=acharNaLista(listas.combustiveis||[],SIN_COMB[combSite]||combSite);
+  const portasTxt=String(v.portas||(site&&site.portas)||'4');
+  const ref=db.collection('webmotors_anuncios').doc(chave);
+  const ant=(await ref.get()).data()||{};
+  const codigoExistente=String(v.codigoAnuncio||ant.codigo||'');
+  const modalidade=String(v.modalidade||ant.modalidade||'6351');
+  // 30/11/2026: igual aos anuncios que ja' estao la' - plano "Anuncio Basico" (6351, 2000 vagas), tipo U (usado), flags S/N = N
+  const a={CodigoAnuncio:codigoExistente||undefined,CodigoModalidade:modalidade,TipoAnuncio:v.tipoAnuncio||'U',
+    AdaptadoDeficientesFisicos:'N',UnicoDono:'N',Alienado:'N',IpvaPago:'N',NaoAceitaTroca:'N',RevisadoOficinaAgendaDoCarro:'N',RevisoesEmConcessionaria:'N',GarantiaDeFabrica:'N',Licenciado:'N',Leilao:'N',PrecoReal:0,
+    CodigoMarca:v.marcaId,CodigoModelo:v.modeloId,CodigoVersao:v.versaoId,AnoDoModelo:anoModelo,AnoFabricacao:anoFab,
+    Km:parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0,Placa:chave,
+    CodigoCambio:cambio&&cambio.id,DescricaoCambio:cambio&&cambio.nome,NrPortas:parseInt(portasTxt,10)||4,
+    CodigoCor:cor&&cor.id,DescricaoCor:cor&&cor.nome,CodigoCombustivel:comb&&comb.id,DescricaoCombustivel:comb&&comb.nome,
+    Blindado:'N',PrecoVenda:preco,
+    Observacao:textoComEvaWM(String((site&&site.descricao)||'Venha conhecer na RT Car, em Brusque/SC!').replace(/\s+/g,' '))};
+  if(v.soMontar)return{ok:true,soMontar:true,xml:anuncioXml(a),cor,cambio,comb}; // conferir antes de enviar
+  const acao=codigoExistente?'AlterarCarro':'IncluirCarro';
+  const xml=await chamarWM(acao,anuncioXml(a));
+  const r=anuncioDeXml(xml);
+  const codigo=r.codigo&&r.codigo!=='0'?r.codigo:codigoExistente;
+  const corpoResp=xml.replace(/^[\s\S]*?<soap:Body>/,'').slice(0,800);
+  if(v.exigirRetornoOk&&r.retorno&&r.retorno!=='500')throw erroWM('A Webmotors não aceitou a alteração (retorno '+r.retorno+')',502,{detalhe:corpoResp});
+  if(!codigo){
+    await ref.set({placa:chave,status:'erro',erro:(r.retorno||corpoResp).slice(0,500),ultimoEnvio:new Date().toISOString(),enviadoPor:email||''},{merge:true});
+    throw erroWM('A Webmotors não aceitou o anúncio: '+(r.retorno||'sem código de anúncio'),502,{detalhe:corpoResp});
+  }
+  // fotos: so' na inclusao (ou quando pedido)
+  let fotosOk=0;const errosFoto=[];
+  // 01/12/2026 (RAV4 com fotos trocadas): reenviar = apaga as fotos que estao la' antes, senao soma
+  if(acao==='AlterarCarro'&&v.reenviarFotos){
+    try{
+      const fx=await chamarWM('ObterFotosCarro',`<pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+      const ids=[...new Set([...String(fx).matchAll(/<CodigoFoto>(\d+)<\/CodigoFoto>/g)].map(m=>m[1]).filter(x=>x!=='0'))];
+      for(const idf of ids){try{await chamarWM('ExcluirFoto',`<pCodigoFoto>${idf}</pCodigoFoto><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);}catch(e){console.warn('excluir foto wm',idf,e.message);}}
+    }catch(e){console.warn('obter fotos wm',e.message);}
+  }
+  if(acao==='IncluirCarro'||v.reenviarFotos){
+    for(const u of fotos.slice(0,20)){
+      try{
+        // 30/11/2026: o IncluirFotoUrl recusou as URLs do nosso Storage (retorno "21|10", sem foto) -
+        // manda o ARQUIVO em base64 (IncluirFoto); se ainda falhar, tenta por URL
+        let ok=false,ret='';
+        try{
+          const img=await fetch(u);if(!img.ok)throw new Error('download '+img.status);
+          const b64=Buffer.from(await img.arrayBuffer()).toString('base64');
+          const fx=await chamarWM('IncluirFoto',`<pByteImage>${b64}</pByteImage><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+          const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');ret='arquivo:'+(tagWM(fx,'CodigoRetorno')||'?');
+        }catch(e){ret='arquivo:'+e.message.slice(0,60);}
+        if(!ok){
+          const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
+          const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');if(!ok)ret+=' url:'+(tagWM(fx,'CodigoRetorno')||'?');
+        }
+        if(ok)fotosOk++;else errosFoto.push(ret);
+      }catch(e){errosFoto.push(e.message.slice(0,80));}
+    }
+  }
+  // modalidade so' e' gravada quando conhecida (pedido/guardada ou inclusao nova) - o 6351 "por padrao" num AlterarCarro nao prova o plano atual
+  const modalidadeConhecida=v.modalidade||ant.modalidade||acao==='IncluirCarro';
+  await ref.set({placa:chave,codigo,status:'enviado',erro:'',retorno:r.retorno||'',escolhidos:{marcaId:v.marcaId,modeloId:v.modeloId,versaoId:v.versaoId},preco,
+    ...(modalidadeConhecida?{modalidade}:{}),
+    fotos:fotosOk||ant.fotos||0,errosFoto:errosFoto.slice(0,5),ultimoEnvio:new Date().toISOString(),enviadoPor:email||'',...(fotosOk?{fotosUrls:fotos.slice(0,20)}:{})},{merge:true});
+  return{ok:true,acao,codigo,retorno:r.retorno||'',fotos:fotosOk,errosFoto:errosFoto.slice(0,5),resposta:corpoResp,precoAntes:ant.preco||0,preco,modalidade};
+}
 exports.webmotorsPublicar=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:300},async(req,res)=>{
   try{
     if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
     const dec=await exigirGestorWM(req);
-    const v=req.body||{};
-    const chave=placaWM(v.placa);
-    if(chave.length!==7){res.status(400).json({erro:'Placa inválida'});return;}
-    const site=await siteDoCarroWM(v);
-    const preco=precoNumWM(v.preco||(site&&site.preco));
-    const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))];
-    const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||'').replace(/\D/g,'');
-    const anoFab=String(v.anoFabricacao||String((site&&site.ano)||'').split('/')[0]||anoModelo).replace(/\D/g,'');
-    const falta=[];
-    if(!(preco>1))falta.push('preço');
-    // 04/12/2026 (regra da Aline): na Webmotors so' carro a partir de R$ 100 mil
-    else if(preco<WM_PRECO_MINIMO){res.status(422).json({erro:'Webmotors: só anunciamos carros a partir de R$ 100.000 (este está R$ '+preco.toLocaleString('pt-BR')+').'});return;}
-    if(!fotos.length)falta.push('fotos no site');
-    if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão da Webmotors');
-    if(!anoModelo)falta.push('ano');
-    if(falta.length){res.status(422).json({erro:'Faltam dados: '+falta.join(', ')});return;}
-    const listas=(await db.collection('webmotors_config').doc('listas').get()).data()||{};
-    const cor=acharNaLista(listas.cores||[],v.cor||(site&&site.cor));
-    const cambio=acharNaLista(listas.cambios||[],v.cambio||(site&&site.cambio));
-    // nomes do nosso site -> nomes da Webmotors (Flex = "Gasolina e alcool", Hibrido = "Gasolina e eletrico")
-    const SIN_COMB={flex:'gasolina e alcool','alcool e gasolina':'gasolina e alcool','gasolina e alcool':'gasolina e alcool',etanol:'alcool',hibrido:'gasolina e eletrico','hibrido plug-in':'gasolina e eletrico','gasolina e eletrico':'gasolina e eletrico',eletrico:'eletrico',gnv:'gasolina e gas natural'};
-    const combSite=normWM(v.combustivel||(site&&site.combustivel));
-    const comb=acharNaLista(listas.combustiveis||[],SIN_COMB[combSite]||combSite);
-    const portasTxt=String(v.portas||(site&&site.portas)||'4');
-    const ref=db.collection('webmotors_anuncios').doc(chave);
-    const ant=(await ref.get()).data()||{};
-    const codigoExistente=String(v.codigoAnuncio||ant.codigo||'');
-    // 30/11/2026: igual aos anuncios que ja' estao la' - plano "Anuncio Basico" (6351, 2000 vagas), tipo U (usado), flags S/N = N
-    const a={CodigoAnuncio:codigoExistente||undefined,CodigoModalidade:v.modalidade||ant.modalidade||'6351',TipoAnuncio:v.tipoAnuncio||'U',
-      AdaptadoDeficientesFisicos:'N',UnicoDono:'N',Alienado:'N',IpvaPago:'N',NaoAceitaTroca:'N',RevisadoOficinaAgendaDoCarro:'N',RevisoesEmConcessionaria:'N',GarantiaDeFabrica:'N',Licenciado:'N',Leilao:'N',PrecoReal:0,
-      CodigoMarca:v.marcaId,CodigoModelo:v.modeloId,CodigoVersao:v.versaoId,AnoDoModelo:anoModelo,AnoFabricacao:anoFab,
-      Km:parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0,Placa:chave,
-      CodigoCambio:cambio&&cambio.id,DescricaoCambio:cambio&&cambio.nome,NrPortas:parseInt(portasTxt,10)||4,
-      CodigoCor:cor&&cor.id,DescricaoCor:cor&&cor.nome,CodigoCombustivel:comb&&comb.id,DescricaoCombustivel:comb&&comb.nome,
-      Blindado:'N',PrecoVenda:preco,
-      Observacao:textoComEvaWM(String((site&&site.descricao)||'Venha conhecer na RT Car, em Brusque/SC!').replace(/\s+/g,' '))};
-    if(v.soMontar){res.json({ok:true,soMontar:true,xml:anuncioXml(a),cor,cambio,comb});return;} // conferir antes de enviar
-    const acao=codigoExistente?'AlterarCarro':'IncluirCarro';
-    const xml=await chamarWM(acao,anuncioXml(a));
-    const r=anuncioDeXml(xml);
-    const codigo=r.codigo&&r.codigo!=='0'?r.codigo:codigoExistente;
-    const corpoResp=xml.replace(/^[\s\S]*?<soap:Body>/,'').slice(0,800);
-    if(!codigo){
-      await ref.set({placa:chave,status:'erro',erro:(r.retorno||corpoResp).slice(0,500),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||''},{merge:true});
-      res.status(502).json({erro:'A Webmotors não aceitou o anúncio: '+(r.retorno||'sem código de anúncio'),detalhe:corpoResp});return;
+    res.json(await publicarWM(req.body||{},dec.email||''));
+  }catch(e){console.error('webmotorsPublicar',e);res.status(e.status||500).json({erro:e.message,...(e.detalhe?{detalhe:e.detalhe}:{})});}
+});
+
+/* 14/12/2026 - TROCAR PLANO (modalidade). O AlterarCarro NAO muda o plano (bug: anuncio
+   continuava no plano antigo). A op certa e' TrocarModalidadeCarro(pCodigoAnuncio,
+   pCodigoModalidade); a resposta pode trazer CodigoAnuncio2 = codigo NOVO do anuncio
+   (se vier diferente e nao-zero, o nosso doc passa a usar ele).
+   POST {placa|codigo, modalidade} ou {itens:[{placa|codigo,modalidade}]} (gestor). */
+async function trocarPlanoWM(it,email,estoqueCache){
+  const modalidade=String(it.modalidade||'').replace(/\D/g,'');
+  if(!modalidade)throw erroWM('Modalidade (plano) não informada',400);
+  let placa=placaWM(it.placa),codigo=String(it.codigo||'').replace(/\D/g,'');
+  const col=db.collection('webmotors_anuncios');
+  let ref=placa.length===7?col.doc(placa):null;
+  if(ref&&!codigo)codigo=String(((await ref.get()).data()||{}).codigo||'');
+  if(!ref&&codigo){const q=await col.where('codigo','==',codigo).limit(1).get();if(!q.empty){ref=q.docs[0].ref;placa=q.docs[0].id;}}
+  if(!codigo&&placa){ // nao esta' no nosso banco: procura no que esta' no ar, pela placa
+    if(!estoqueCache.lista)estoqueCache.lista=blocosWM(await chamarWM('ObterEstoqueAtual',''),'Anuncio').map(anuncioDeXml);
+    const achado=estoqueCache.lista.find(x=>placaAntigaWM(placaWM(x.placa))===placaAntigaWM(placa));
+    if(achado)codigo=achado.codigo;
+  }
+  if(!codigo)throw erroWM('Anúncio da Webmotors não encontrado ('+(it.placa||it.codigo||'?')+')',404);
+  const xml=await chamarWM('TrocarModalidadeCarro',`<pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio><pCodigoModalidade>${xmlEsc(modalidade)}</pCodigoModalidade>`);
+  const bloco=tagWM(xml,'TrocarModalidadeCarroResult')||xml;
+  const r={codigoAnuncio:tagWM(bloco,'CodigoAnuncio'),codigoModalidade:tagWM(bloco,'CodigoModalidade'),codigoAnuncio2:tagWM(bloco,'CodigoAnuncio2'),codigoRetorno:tagWM(bloco,'CodigoRetorno')};
+  const novoCodigo=r.codigoAnuncio2&&!/^0*$/.test(r.codigoAnuncio2)&&r.codigoAnuncio2!==codigo?r.codigoAnuncio2:'';
+  const ok=!r.codigoRetorno||r.codigoRetorno==='500';
+  if(ref&&ok)await ref.set({...(placa?{placa}:{}),modalidade:r.codigoModalidade||modalidade,...(novoCodigo?{codigo:novoCodigo,codigoAnterior:codigo}:{}),
+    planoTrocadoEm:new Date().toISOString(),planoTrocadoPor:email||'',retornoTrocaPlano:r.codigoRetorno||''},{merge:true});
+  else if(ref)await ref.set({retornoTrocaPlano:r.codigoRetorno||'',erroTrocaPlano:'retorno '+(r.codigoRetorno||'?'),erroTrocaPlanoEm:new Date().toISOString()},{merge:true});
+  return{placa,codigo,modalidade,ok,novoCodigo,...r,retorno:xml.replace(/^[\s\S]*?<soap:Body>/,'').slice(0,800)};
+}
+exports.webmotorsTrocarPlano=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:300},async(req,res)=>{
+  try{
+    if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
+    const dec=await exigirGestorWM(req);
+    const b=req.body||{};const cache={};
+    if(Array.isArray(b.itens)){
+      const out=[];
+      for(const it of b.itens){try{out.push(await trocarPlanoWM(it,dec.email||'',cache));}catch(e){out.push({placa:it.placa||'',codigo:it.codigo||'',ok:false,erro:e.message});}}
+      res.json({total:out.length,ok:out.filter(x=>x.ok).length,out});return;
     }
-    // fotos: so' na inclusao (ou quando pedido)
-    let fotosOk=0;const errosFoto=[];
-    // 01/12/2026 (RAV4 com fotos trocadas): reenviar = apaga as fotos que estao la' antes, senao soma
-    if(acao==='AlterarCarro'&&v.reenviarFotos){
-      try{
-        const fx=await chamarWM('ObterFotosCarro',`<pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
-        const ids=[...new Set([...String(fx).matchAll(/<CodigoFoto>(\d+)<\/CodigoFoto>/g)].map(m=>m[1]).filter(x=>x!=='0'))];
-        for(const idf of ids){try{await chamarWM('ExcluirFoto',`<pCodigoFoto>${idf}</pCodigoFoto><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);}catch(e){console.warn('excluir foto wm',idf,e.message);}}
-      }catch(e){console.warn('obter fotos wm',e.message);}
-    }
-    if(acao==='IncluirCarro'||v.reenviarFotos){
-      for(const u of fotos.slice(0,20)){
-        try{
-          // 30/11/2026: o IncluirFotoUrl recusou as URLs do nosso Storage (retorno "21|10", sem foto) -
-          // manda o ARQUIVO em base64 (IncluirFoto); se ainda falhar, tenta por URL
-          let ok=false,ret='';
-          try{
-            const img=await fetch(u);if(!img.ok)throw new Error('download '+img.status);
-            const b64=Buffer.from(await img.arrayBuffer()).toString('base64');
-            const fx=await chamarWM('IncluirFoto',`<pByteImage>${b64}</pByteImage><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
-            const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');ret='arquivo:'+(tagWM(fx,'CodigoRetorno')||'?');
-          }catch(e){ret='arquivo:'+e.message.slice(0,60);}
-          if(!ok){
-            const fx=await chamarWM('IncluirFotoUrl',`<oUrlImagem>${xmlEsc(u)}</oUrlImagem><pCodigoAnuncio>${xmlEsc(codigo)}</pCodigoAnuncio>`);
-            const cf=tagWM(fx,'CodigoFoto');ok=!!(cf&&cf!=='0');if(!ok)ret+=' url:'+(tagWM(fx,'CodigoRetorno')||'?');
-          }
-          if(ok)fotosOk++;else errosFoto.push(ret);
-        }catch(e){errosFoto.push(e.message.slice(0,80));}
-      }
-    }
-    await ref.set({placa:chave,codigo,status:'enviado',erro:'',retorno:r.retorno||'',escolhidos:{marcaId:v.marcaId,modeloId:v.modeloId,versaoId:v.versaoId},preco,
-      fotos:fotosOk||ant.fotos||0,errosFoto:errosFoto.slice(0,5),ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',...(fotosOk?{fotosUrls:fotos.slice(0,20)}:{})},{merge:true});
-    res.json({ok:true,acao,codigo,retorno:r.retorno||'',fotos:fotosOk,errosFoto:errosFoto.slice(0,5),resposta:corpoResp});
-  }catch(e){console.error('webmotorsPublicar',e);res.status(e.status||500).json({erro:e.message});}
+    res.json(await trocarPlanoWM(b,dec.email||'',cache));
+  }catch(e){console.error('webmotorsTrocarPlano',e);res.status(e.status||500).json({erro:e.message});}
 });
 
 exports.webmotorsDespublicar=onRequest({region:'southamerica-east1',cors:true,secrets:[WM_SENHA],timeoutSeconds:60},async(req,res)=>{
@@ -408,4 +464,39 @@ exports.webmotorsTextoContato=onRequest({region:'southamerica-east1',cors:true,s
     }
     res.json({total:brutos.length,out});
   }catch(e){console.error('webmotorsTextoContato',e);res.status(e.status||500).json({erro:e.message});}
+});
+
+/* 14/12/2026 (Aline: preco mudou no sistema/site -> muda em todos os portais sozinho): a cada
+   30 min, anuncio enviado cujo preco do site e' diferente do ultimo enviado -> AlterarCarro com o
+   preco novo (publicarWM, sem fotos). Abaixo de R$ 100 mil nao mexe (o webmotorsRegraPreco tira).
+   CUIDADO com o plano: antes de alterar le o plano ATUAL no ObterEstoqueAtual (1x por rodada) e
+   manda ele, pra nunca rebaixar um anuncio acelerado pro 6351. Anuncio que nao esta' no ar ou
+   sem plano conhecido: pula e registra no log. */
+exports.webmotorsPrecoAuto=onScheduleWM({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',secrets:[WM_SENHA],timeoutSeconds:540},async()=>{
+  const snap=await db.collection('webmotors_anuncios').where('status','==','enviado').get();
+  let estoque=null;const feitos=[],log=[];
+  for(const d of snap.docs){
+    const a=d.data();if(!a.codigo)continue;
+    try{
+      const site=await siteDoCarroWM({placa:a.placa||d.id,placaFeed:d.id});
+      if(!site||site.oculto)continue;
+      const novo=precoNumWM(site.preco),antes=precoNumWM(a.preco);
+      if(!(novo>1)||novo===antes)continue;
+      if(novo<WM_PRECO_MINIMO){log.push(d.id+':abaixo de 100 mil (regra tira)');continue;}
+      if(!estoque){const m={};blocosWM(await chamarWM('ObterEstoqueAtual',''),'Anuncio').map(anuncioDeXml).forEach(x=>{if(x.codigo)m[x.codigo]=x;});estoque=m;}
+      const noAr=estoque[String(a.codigo)];
+      if(!noAr){log.push(d.id+':não está no ar ('+a.codigo+')');continue;}
+      const modalidade=noAr.modalidade||a.modalidade||'';
+      if(!modalidade){log.push(d.id+':plano desconhecido - não mexe');continue;}
+      const esc=a.escolhidos||{};
+      const r=await publicarWM({placa:a.placa||d.id,placaFeed:d.id,marcaId:esc.marcaId||noAr.marcaId,modeloId:esc.modeloId||noAr.modeloId,versaoId:esc.versaoId||noAr.versaoId,
+        preco:novo,codigoAnuncio:a.codigo,modalidade,tipoAnuncio:noAr.tipo||'U',exigirRetornoOk:true},'automático (preço do site)');
+      feitos.push(`${[site.marca,site.modelo,site.ano].filter(Boolean).join(' ')} ${a.placa||d.id}: R$ ${antes.toLocaleString('pt-BR')} → R$ ${novo.toLocaleString('pt-BR')}`.trim());
+      log.push(d.id+':'+antes+'->'+novo+' plano '+modalidade+' retorno '+(r.retorno||'-'));
+    }catch(e){log.push(d.id+':erro '+String(e.message).slice(0,100));}
+  }
+  console.log('webmotorsPrecoAuto',JSON.stringify({total:snap.size,atualizados:feitos.length,log}));
+  if(!feitos.length)return;
+  const NL=String.fromCharCode(10);
+  await db.collection('mensagens_avulsas').add({destino:'Aline',texto:'💲 Preços atualizados automaticamente em Webmotors:'+NL+feitos.join(NL),enviadaEm:'',criadaEm:new Date().toISOString(),origem:'webmotorsPrecoAuto'});
 });

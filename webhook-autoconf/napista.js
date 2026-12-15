@@ -189,55 +189,73 @@ async function siteDoCarro(v){
   return docs[0]||null;
 }
 
+/* 14/12/2026: o corpo virou publicarNP(v,email), usado pela tela (napistaPublicar) e pela
+   rotina de preco automatico (napistaPrecoAuto). Depois de enviar, guarda tambem combustivel/
+   cor/cambio usados (anuncios antigos, assumidos do Autoconf, nao tem isso no site) pra o
+   reenvio automatico reaproveitar. v.soPreco=true: manda a oferta inteira (o PATCH pede tudo)
+   mas NAO apaga/reenvia fotos e, se falhar, nao muda o status do anuncio (fica erroPreco). */
+async function publicarNP(v,email){
+  const chave=chaveNP(v);if(!chave)throw erro('Placa não informada',400);
+  const ref=db.collection('napista_anuncios').doc(chave);
+  const ja=(await ref.get()).data()||{};
+  const site=await siteDoCarro(v);
+  const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+  const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))].slice(0,30);
+  const anos=String((site&&site.ano)||'').split('/');
+  const anoModelo=parseInt(String(v.anoModelo||anos[1]||anos[0]||'').replace(/\D/g,''),10)||0;
+  const anoFab=parseInt(String(v.anoFabricacao||anos[0]||anoModelo).replace(/\D/g,''),10)||anoModelo;
+  const combTxt=v.combustivel||(site&&site.combustivel)||ja.combustivel||'';
+  const comb=v.fuelType||combustivelNP(combTxt)||ja.fuelType||'';
+  const versionId=v.versionId||(ja.escolhidos&&ja.escolhidos.versionId)||'';
+  const falta=[];
+  if(!(preco>1))falta.push('preço');if(!fotos.length&&!v.soPreco)falta.push('fotos no site');if(!versionId)falta.push('versão do catálogo da Na Pista');
+  if(!anoModelo)falta.push('ano');if(!comb)falta.push('combustível');
+  if(falta.length)throw erro('Faltam dados: '+falta.join(', '),422);
+  const sellerId=await sellerIdAtual();
+  const placa=v.zeroKmSiteId?'':String(v.placa||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const portas=parseInt(String(v.portas||(site&&site.portas)||''),10)||undefined;
+  const corTxt=v.cor||(site&&site.cor)||ja.cor||'',cambioTxt=v.cambio||(site&&site.cambio)||ja.cambio||'';
+  const titulo=v.titulo||ja.titulo||'';
+  const oferta={versionId:String(versionId),modelYear:anoModelo,manufacturedYear:anoFab,price:preco,
+    mileage:v.zeroKmSiteId?0:(parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0),
+    fuelType:comb,color:v.color||corNP(corTxt),transmissionType:v.transmissionType||cambioNP(cambioTxt),
+    armoured:false,status:'PUBLISHED',...(placa?{plate:placa}:{}),...(portas?{numberOfDoors:portas}:{}),
+    ...(titulo?{title:String(titulo).slice(0,120)}:{}),description:String((site&&site.descricao)||`${titulo||'Veículo'} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,5000)};
+  let offerId=ja.offerId||'';
+  if(v.soPreco&&!offerId)throw erro('Anúncio sem offerId - não dá pra só trocar o preço',409);
+  const extras={...(combTxt?{combustivel:combTxt}:{}),fuelType:comb,...(corTxt?{cor:corTxt}:{}),...(cambioTxt?{cambio:cambioTxt}:{})};
+  try{
+    if(offerId){await chamar('PATCH',`/seller/${sellerId}/offer/${offerId}`,oferta);}
+    else{const o=await chamar('POST',`/seller/${sellerId}/offer`,oferta);offerId=(o&&o.id)||'';}
+    if(!offerId)throw erro('A Na Pista não devolveu o id do anúncio',502);
+    if(v.soPreco){
+      await ref.set({chave,offerId,preco,status:'publicado',erroPreco:'',precoAtualizadoEm:new Date().toISOString(),precoAtualizadoPor:email||'',escolhidos:{versionId:String(versionId)},...extras},{merge:true});
+      return{ok:true,offerId,status:'publicado',soPreco:true,precoAntes:ja.preco||0,preco};
+    }
+    // Fotos: troca todas pelas do site (na ordem)
+    if(ja.offerId){try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(e){console.warn('apagar fotos',e.message);}}
+    // 30/11/2026: a Na Pista recusou 14 fotos ("maximum number of photos ... reached", 412) e o
+    // manual nao diz o limite - tenta com menos ate aceitar (e guarda quantas foram)
+    let fotosEnviadas=0,ultimoErro=null;
+    for(const n of [...new Set([fotos.length,12,10,8,6].filter(x=>x<=fotos.length&&x>0))]){
+      try{await chamar('POST',`/seller/${sellerId}/offer/${offerId}/photos/url`,{list:fotos.slice(0,n).map((url,i)=>({url,order:i+1}))});fotosEnviadas=n;break;}
+      catch(e){ultimoErro=e;if(!/maximum number of photos/i.test(e.message))throw e;try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(_){}}
+    }
+    if(!fotosEnviadas&&ultimoErro)throw ultimoErro;
+    await ref.set({chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',offerId,titulo:oferta.title||'',preco,status:'publicado',erro:'',fotos:fotosEnviadas,
+      ultimoEnvio:new Date().toISOString(),enviadoPor:email||'',escolhidos:{versionId:String(versionId)},fotosUrls:fotos,...extras},{merge:true});
+    return{ok:true,offerId,status:'publicado',fotos:fotosEnviadas};
+  }catch(e){
+    if(v.soPreco)await ref.set({erroPreco:String(e.message).slice(0,1000),erroPrecoEm:new Date().toISOString()},{merge:true});
+    else await ref.set({chave,placa:v.placa||'',offerId,status:'erro',erro:String(e.message).slice(0,1000),ultimoEnvio:new Date().toISOString()},{merge:true});
+    throw e;
+  }
+}
 exports.napistaPublicar=onRequest({...OPC,timeoutSeconds:120},async(req,res)=>{
   try{
     if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
     const dec=await exigirGestor(req);
-    const v=req.body||{};
-    const chave=chaveNP(v);if(!chave){res.status(400).json({erro:'Placa não informada'});return;}
-    const site=await siteDoCarro(v);
-    const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
-    const fotos=[...new Set(((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean))].slice(0,30);
-    const anos=String((site&&site.ano)||'').split('/');
-    const anoModelo=parseInt(String(v.anoModelo||anos[1]||anos[0]||'').replace(/\D/g,''),10)||0;
-    const anoFab=parseInt(String(v.anoFabricacao||anos[0]||anoModelo).replace(/\D/g,''),10)||anoModelo;
-    const comb=v.fuelType||combustivelNP(v.combustivel||(site&&site.combustivel));
-    const falta=[];
-    if(!(preco>1))falta.push('preço');if(!fotos.length)falta.push('fotos no site');if(!v.versionId)falta.push('versão do catálogo da Na Pista');
-    if(!anoModelo)falta.push('ano');if(!comb)falta.push('combustível');
-    if(falta.length){res.status(422).json({erro:'Faltam dados: '+falta.join(', ')});return;}
-    const sellerId=await sellerIdAtual();
-    const placa=v.zeroKmSiteId?'':String(v.placa||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    const portas=parseInt(String(v.portas||(site&&site.portas)||''),10)||undefined;
-    const oferta={versionId:String(v.versionId),modelYear:anoModelo,manufacturedYear:anoFab,price:preco,
-      mileage:v.zeroKmSiteId?0:(parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0),
-      fuelType:comb,color:v.color||corNP(v.cor||(site&&site.cor)),transmissionType:v.transmissionType||cambioNP(v.cambio||(site&&site.cambio)),
-      armoured:false,status:'PUBLISHED',...(placa?{plate:placa}:{}),...(portas?{numberOfDoors:portas}:{}),
-      ...(v.titulo?{title:String(v.titulo).slice(0,120)}:{}),description:String((site&&site.descricao)||`${v.titulo||'Veículo'} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,5000)};
-    const ref=db.collection('napista_anuncios').doc(chave);
-    const ja=(await ref.get()).data()||{};
-    let offerId=ja.offerId||'';
-    try{
-      if(offerId){await chamar('PATCH',`/seller/${sellerId}/offer/${offerId}`,oferta);}
-      else{const o=await chamar('POST',`/seller/${sellerId}/offer`,oferta);offerId=(o&&o.id)||'';}
-      if(!offerId)throw erro('A Na Pista não devolveu o id do anúncio',502);
-      // Fotos: troca todas pelas do site (na ordem)
-      if(ja.offerId){try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(e){console.warn('apagar fotos',e.message);}}
-      // 30/11/2026: a Na Pista recusou 14 fotos ("maximum number of photos ... reached", 412) e o
-      // manual nao diz o limite - tenta com menos ate aceitar (e guarda quantas foram)
-      let fotosEnviadas=0,ultimoErro=null;
-      for(const n of [...new Set([fotos.length,12,10,8,6].filter(x=>x<=fotos.length&&x>0))]){
-        try{await chamar('POST',`/seller/${sellerId}/offer/${offerId}/photos/url`,{list:fotos.slice(0,n).map((url,i)=>({url,order:i+1}))});fotosEnviadas=n;break;}
-        catch(e){ultimoErro=e;if(!/maximum number of photos/i.test(e.message))throw e;try{await chamar('DELETE',`/seller/${sellerId}/offer/${offerId}/photos`);}catch(_){}}
-      }
-      if(!fotosEnviadas&&ultimoErro)throw ultimoErro;
-      await ref.set({chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',offerId,titulo:oferta.title||'',preco,status:'publicado',erro:'',fotos:fotosEnviadas,
-        ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',escolhidos:{versionId:String(v.versionId)},fotosUrls:fotos},{merge:true});
-      res.json({ok:true,offerId,status:'publicado',fotos:fotosEnviadas});
-    }catch(e){
-      await ref.set({chave,placa:v.placa||'',offerId,status:'erro',erro:String(e.message).slice(0,1000),ultimoEnvio:new Date().toISOString()},{merge:true});
-      throw e;
-    }
+    res.json(await publicarNP(req.body||{},dec.email||''));
   }catch(e){console.error(e);res.status(e.status||500).json({erro:e.message||String(e)});}
 });
 
@@ -372,4 +390,33 @@ exports.napistaFotosAuto=onSchedule({region:'southamerica-east1',schedule:'every
     }catch(e){await d.ref.set({erroFotos:String(e.message).slice(0,300),erroFotosEm:new Date().toISOString()},{merge:true});log.push(d.id+':erro '+String(e.message).slice(0,80));}
   }
   if(log.length)console.log('napistaFotosAuto',log.join(' | '));
+});
+
+/* 14/12/2026 (Aline: preco mudou no sistema/site -> muda em todos os portais sozinho): a cada
+   30 min, anuncio publicado cujo preco do site e' diferente do ultimo enviado -> reenvia a oferta
+   com o preco novo (publicarNP soPreco: sem mexer nas fotos). Sem versionId guardado (anuncio
+   antigo assumido do Autoconf) pula e so' registra no log - reenviar 1x pela tela resolve. */
+exports.napistaPrecoAuto=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:540,secrets:SEGREDOS},async()=>{
+  const p=await lerPrivado();if(!p.accessToken){console.log('napistaPrecoAuto: Na Pista não conectada');return;}
+  const snap=await db.collection('napista_anuncios').where('status','==','publicado').get();
+  const feitos=[],log=[];
+  for(const d of snap.docs){
+    const a=d.data();if(!a.offerId)continue;
+    try{
+      const site=await siteDoCarro({placa:a.placa||d.id,placaFeed:d.id,zeroKmSiteId:a.zeroKmSiteId||''});
+      if(!site||site.oculto)continue;
+      const novo=Math.round(Number(String(site.preco||'').replace(/[^\d.]/g,''))||0);
+      const antes=Math.round(Number(a.preco)||0);
+      if(!(novo>1)||novo===antes)continue;
+      const versionId=a.escolhidos&&a.escolhidos.versionId;
+      if(!versionId){log.push(d.id+':sem versionId (reenviar pela tela)');continue;}
+      await publicarNP({placa:a.placa||d.id,placaFeed:d.id,zeroKmSiteId:a.zeroKmSiteId||'',versionId,combustivel:a.combustivel||'',cor:a.cor||'',cambio:a.cambio||'',titulo:a.titulo||'',preco:novo,soPreco:true},'automático (preço do site)');
+      feitos.push(`${a.titulo||[site.marca,site.modelo].filter(Boolean).join(' ')} ${a.placa||d.id}: R$ ${antes.toLocaleString('pt-BR')} → R$ ${novo.toLocaleString('pt-BR')}`.trim());
+      log.push(d.id+':'+antes+'->'+novo);
+    }catch(e){log.push(d.id+':erro '+String(e.message).slice(0,100));}
+  }
+  console.log('napistaPrecoAuto',JSON.stringify({total:snap.size,atualizados:feitos.length,log}));
+  if(!feitos.length)return;
+  const NL=String.fromCharCode(10);
+  await db.collection('mensagens_avulsas').add({destino:'Aline',texto:'💲 Preços atualizados automaticamente em Na Pista:'+NL+feitos.join(NL),enviadaEm:'',criadaEm:new Date().toISOString(),origem:'napistaPrecoAuto'});
 });

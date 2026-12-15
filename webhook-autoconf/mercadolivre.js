@@ -888,40 +888,68 @@ exports.mercadoLivreEncerrar=onRequest({region:'southamerica-east1',timeoutSecon
 
 /* Atualizar PRECO dos nossos anuncios no ML (01/12/2026, pedido da Aline):
    compara o preco de cada anuncio nosso (ml_anuncios, origem rtcar) com o
-   preco do sistema (rtcar_estoque_publico) e, com ?aplicar=1, troca no ML
-   (PUT /items/{id} {price}). Sem aplicar=1 so' mostra a lista (previa).
-   Opcional: body {placas:[...]} para limitar a alguns carros. */
+   preco do sistema e, com ?aplicar=1, troca no ML (PUT /items/{id} {price}).
+   Sem aplicar=1 so' mostra a lista (previa).
+   Opcional: body {placas:[...]} para limitar a alguns carros.
+   14/12/2026: a fonte agora e' o preco do SITE (site_veiculos.preco, mesmo doc das
+   fotos: siteId/placa + placaSistema, o visivel primeiro); rtcar_estoque_publico so'
+   se o site nao tiver preco. O nucleo virou mlAtualizarPrecos, usado tambem pela
+   rotina automatica (mercadoLivrePrecoAuto, a cada 30 min). */
+async function mlAtualizarPrecos({aplicar,filtro,email}){
+  const np=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  const fl=(filtro||[]).map(np).flatMap(p=>[p,placaChaveML(p)]);
+  const est={};(await db.collection('rtcar_estoque_publico').get()).docs.forEach(d=>{const x=d.data();for(const k of [d.id,x.placa].filter(Boolean)){est[np(k)]=x;est[placaChaveML(k)]=x;}});
+  const anuncios=(await db.collection('ml_anuncios').get()).docs.map(d=>({chave:d.id,...d.data()}))
+    .filter(a=>a.itemId&&a.origem==='rtcar'&&!a.zeroKm&&(!fl.length||fl.includes(np(a.placa||a.chave))||fl.includes(placaChaveML(a.placa||a.chave))));
+  const c=await obterToken();
+  const lista=[];
+  for(const a of anuncios){
+    const placa=a.placa||a.chave;
+    try{
+      // preco do site (mesmo jeito do mlAtualizarFotosNossos)
+      const docs=[];
+      const s0=await db.collection('site_veiculos').doc(String(a.siteId||a.chave)).get();if(s0.exists)docs.push(s0.data());
+      (await db.collection('site_veiculos').where('placaSistema','==',a.chave).get()).docs.forEach(x=>docs.push(x.data()));
+      docs.sort((x,y)=>((x.oculto?1:0)-(y.oculto?1:0))||(((y.fotos||[]).length)-((x.fotos||[]).length)));
+      const precoSite=Math.round(Number(docs[0]&&docs[0].preco)||0);
+      const e=est[np(placa)]||est[placaChaveML(placa)];
+      const novo=precoSite>1?precoSite:Math.round(Number(e&&e.preco)||0);
+      const fonte=precoSite>1?'site':'sistema';
+      if(!(novo>1)){lista.push({placa,itemId:a.itemId,ok:false,erro:'sem preço no site/sistema'});continue;}
+      let it;try{it=await apiML('/items/'+a.itemId+'?attributes=id,price,status,seller_id',c.accessToken);}catch(err){lista.push({placa,itemId:a.itemId,ok:false,erro:'não achou no ML: '+String(err.message).slice(0,120)});continue;}
+      if(String(it.seller_id)!==String(c.userId)){lista.push({placa,itemId:a.itemId,ok:false,erro:'não é da conta RT Car'});continue;}
+      const atual=Math.round(Number(it.price)||0);
+      const item={placa,itemId:a.itemId,titulo:a.titulo||'',status:it.status,precoML:atual,precoSistema:novo,fonte};
+      if(atual===novo){lista.push({...item,ok:true,igual:true});continue;}
+      if(!aplicar||it.status==='closed'){lista.push({...item,ok:true,mudar:true,aplicado:false});continue;}
+      const r=await fetch(API+'/items/'+a.itemId,{method:'PUT',headers:{Authorization:'Bearer '+c.accessToken,'Content-Type':'application/json'},body:JSON.stringify({price:novo})});
+      const j=await r.json().catch(()=>({}));
+      if(!r.ok){lista.push({...item,ok:false,erro:'ML recusou: '+String(j.message||j.error||r.status).slice(0,200)});continue;}
+      await db.collection('ml_anuncios').doc(a.chave).set({preco:novo,precoAtualizadoEm:new Date().toISOString(),precoAtualizadoPor:email||''},{merge:true});
+      lista.push({...item,ok:true,aplicado:true});
+    }catch(err){lista.push({placa,itemId:a.itemId,ok:false,erro:String(err.message||err).slice(0,200)});}
+  }
+  return lista;
+}
 exports.mercadoLivreAtualizarPreco=onRequest({region:'southamerica-east1',timeoutSeconds:300,cors:true},async(req,res)=>{
   try{
     const tk=String(req.headers.authorization||'').replace(/^Bearer /,'');
     const dec=await admin.auth().verifyIdToken(tk);
     if(!EMAILS_GESTOR.includes(String(dec.email||'').toLowerCase())){res.status(403).json({erro:'Sem permissão'});return;}
     const aplicar=String(req.query.aplicar||'')==='1';
-    const np=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    const filtro=((req.body&&req.body.placas)||[]).map(np);
-    const est={};(await db.collection('rtcar_estoque_publico').get()).docs.forEach(d=>{const x=d.data();est[np(d.id)]=x;if(x.placa)est[np(x.placa)]=x;});
-    const anuncios=(await db.collection('ml_anuncios').get()).docs.map(d=>({chave:d.id,...d.data()}))
-      .filter(a=>a.itemId&&a.origem==='rtcar'&&!a.zeroKm&&(!filtro.length||filtro.includes(np(a.placa||a.chave))));
-    const c=await obterToken();
-    const lista=[];
-    for(const a of anuncios){
-      const e=est[np(a.placa||a.chave)];
-      const novo=Math.round(Number(e&&e.preco)||0);
-      if(!e||!(novo>1)){lista.push({placa:a.placa||a.chave,itemId:a.itemId,ok:false,erro:'sem preço no sistema'});continue;}
-      let it;try{it=await apiML('/items/'+a.itemId+'?attributes=id,price,status,seller_id',c.accessToken);}catch(err){lista.push({placa:a.placa||a.chave,itemId:a.itemId,ok:false,erro:'não achou no ML: '+String(err.message).slice(0,120)});continue;}
-      if(String(it.seller_id)!==String(c.userId)){lista.push({placa:a.placa||a.chave,itemId:a.itemId,ok:false,erro:'não é da conta RT Car'});continue;}
-      const atual=Math.round(Number(it.price)||0);
-      const item={placa:a.placa||a.chave,itemId:a.itemId,status:it.status,precoML:atual,precoSistema:novo};
-      if(atual===novo){lista.push({...item,ok:true,igual:true});continue;}
-      if(!aplicar||it.status==='closed'){lista.push({...item,ok:true,mudar:true,aplicado:false});continue;}
-      const r=await fetch(API+'/items/'+a.itemId,{method:'PUT',headers:{Authorization:'Bearer '+c.accessToken,'Content-Type':'application/json'},body:JSON.stringify({price:novo})});
-      const j=await r.json().catch(()=>({}));
-      if(!r.ok){lista.push({...item,ok:false,erro:'ML recusou: '+String(j.message||j.error||r.status).slice(0,200)});continue;}
-      await db.collection('ml_anuncios').doc(a.chave).set({preco:novo,precoAtualizadoEm:new Date().toISOString(),precoAtualizadoPor:dec.email||''},{merge:true});
-      lista.push({...item,ok:true,aplicado:true});
-    }
+    const lista=await mlAtualizarPrecos({aplicar,filtro:(req.body&&req.body.placas)||[],email:dec.email||''});
     res.json({aplicar,total:lista.length,mudar:lista.filter(x=>x.mudar||x.aplicado).length,lista});
   }catch(e){console.error(e);res.status(500).json({erro:String(e.message||e)});}
+});
+// 14/12/2026 (Aline: preco mudou no sistema/site -> muda em todos os portais sozinho): a cada 30 min
+exports.mercadoLivrePrecoAuto=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:300},async()=>{
+  const lista=await mlAtualizarPrecos({aplicar:true,filtro:[],email:'automático (preço do site)'});
+  const feitos=lista.filter(x=>x.aplicado),falhas=lista.filter(x=>!x.ok);
+  console.log('mercadoLivrePrecoAuto',JSON.stringify({total:lista.length,atualizados:feitos.length,falhas:falhas.map(x=>x.placa+': '+x.erro)}));
+  if(!feitos.length)return;
+  const brl=n=>'R$ '+Number(n||0).toLocaleString('pt-BR');const NL=String.fromCharCode(10);
+  const texto='💲 Preços atualizados automaticamente em Mercado Livre:'+NL+feitos.map(x=>`${x.titulo||''} ${x.placa}: ${brl(x.precoML)} → ${brl(x.precoSistema)}`.trim()).join(NL);
+  await db.collection('mensagens_avulsas').add({destino:'Aline',texto,enviadaEm:'',criadaEm:new Date().toISOString(),origem:'mercadoLivrePrecoAuto'});
 });
 
 /* Alerta de carro SEM ANUNCIO (05/11/2026, pedido da Aline): todo dia as 9h

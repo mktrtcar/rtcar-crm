@@ -189,48 +189,67 @@ async function siteDoCarro(v){
   return docs[0]||null;
 }
 
+/* 14/12/2026: o corpo virou publicarOLX(v,email), usado pela tela (olxPublicar) e pela rotina
+   de preco automatico (olxPrecoAuto). Campos que faltarem no pedido e no site vem do que foi
+   guardado no ultimo envio (marca/modelo/versao, ano, km, combustivel, cambio, cor, portas) -
+   e a cada envio aceito eles sao guardados de novo. v.auto=true: se a OLX recusar, nao muda o
+   status do anuncio (fica erroPreco) e o preco antigo fica guardado (tenta de novo depois). */
+const erroOLX=(msg,status,extra)=>Object.assign(new Error(msg),{status:status||500},extra||{});
+async function publicarOLX(v,email){
+  const token=await tokenOLX();
+  const telefone=String(process.env.OLX_TELEFONE||'').replace(/\D/g,''),cep=String(process.env.OLX_CEP||'').replace(/\D/g,'');
+  if(!telefone||!cep)throw erroOLX('Falta OLX_TELEFONE ou OLX_CEP no .env',409);
+  const chave=idOLX(v.zeroKmSiteId?'ZK'+v.zeroKmSiteId:v.placa);
+  if(!chave)throw erroOLX('Placa não informada',400);
+  const ref=db.collection('olx_anuncios').doc(chave);
+  const ant=(await ref.get()).data()||{};const dados=ant.dados||{};
+  const site=await siteDoCarro(v);
+  const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
+  const fotos=((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean);
+  const falta=[];
+  if(!(preco>1))falta.push('preço');
+  if(!fotos.length)falta.push('fotos no site');
+  if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão do catálogo da OLX');
+  const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||dados.anoModelo||'').replace(/\D/g,'');
+  if(!anoModelo)falta.push('ano');
+  const zero=!!v.zeroKmSiteId;
+  const placa=String(v.placa||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(!zero&&placa.length!==7)falta.push('placa');
+  if(falta.length)throw erroOLX('Faltam dados: '+falta.join(', '),422);
+  const km=zero?0:(parseInt(String(v.km||(site&&site.km)||dados.km||'0').replace(/\D/g,''),10)||0);
+  const combTxt=v.combustivel||(site&&site.combustivel)||dados.combustivel||'',cambioTxt=v.cambio||(site&&site.cambio)||dados.cambio||'';
+  const corTxt=v.cor||(site&&site.cor)||dados.cor||'',portas=String(v.portas||(site&&site.portas)||dados.portas||'');
+  const params={vehicle_brand:String(v.marcaId),vehicle_model:String(v.modeloId),vehicle_version:String(v.versaoId),regdate:anoModelo,mileage:km};
+  if(zero)params.zero_km=1;else params.vehicle_tag=placa;
+  const f=COMB[norm(combTxt)];if(f)params.fuel=f;
+  const c=CAMBIO[norm(cambioTxt)];if(c)params.gearbox=c;
+  const cor=COR[norm(corTxt).split(/\s+/)[0]];if(cor)params.carcolor=cor;
+  if(portas==='2')params.doors='1';else if(portas==='3')params.doors='3';else if(portas==='4'||portas==='5')params.doors='2';
+  const marca=v.marca||dados.marca||'',modelo=v.modelo||dados.modelo||'',versao=v.versao||dados.versao||'';
+  const titulo=[marca,modelo,versao].filter(Boolean).join(' ').slice(0,90)||ant.titulo||'Veículo RT Car';
+  const corpo=String((site&&site.descricao)||`${titulo} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,6000);
+  const anuncio={id:chave,operation:'insert',category:2020,subject:titulo.length>=2?titulo:'Veículo RT Car',body:corpo.length>=2?corpo:'Veículo RT Car',
+    phone:Number(telefone),type:'s',price:preco,zipcode:cep,images:[...new Set(fotos)].slice(0,20),params};
+  const r=await olxPost('/autoupload/import',{access_token:token,ad_list:[anuncio]},'PUT');
+  const ok=r.body&&r.body.statusCode===0;
+  const msg='A OLX recusou: '+((r.body&&r.body.statusMessage)||'erro');
+  if(!ok&&v.auto){
+    await ref.set({erroPreco:JSON.stringify(r.body).slice(0,1000),erroPrecoEm:new Date().toISOString()},{merge:true});
+    throw erroOLX(msg,422,{detalhe:r.body&&r.body.errors});
+  }
+  await ref.set({id:chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',titulo,...(ok?{preco}:{}),ultimoEnvio:new Date().toISOString(),enviadoPor:email||'',
+    importToken:(r.body&&r.body.token)||'',status:ok?'enviado':'erro',erro:ok?'':JSON.stringify(r.body).slice(0,1000),
+    escolhidos:{marcaId:String(v.marcaId),modeloId:String(v.modeloId),versaoId:String(v.versaoId)},
+    ...(ok?{erroPreco:'',dados:{marca,modelo,versao,anoModelo,km,combustivel:combTxt,cambio:cambioTxt,cor:corTxt,portas}}:{})},{merge:true});
+  if(!ok)throw erroOLX(msg,422,{detalhe:r.body&&r.body.errors});
+  return{ok:true,id:chave,status:'enviado - a OLX revisa antes de publicar',precoAntes:ant.preco||0,preco};
+}
 exports.olxPublicar=onRequest({region:'southamerica-east1',cors:true,timeoutSeconds:120},async(req,res)=>{
   try{
     if(req.method!=='POST'){res.status(405).json({erro:'Use POST'});return;}
     const dec=await exigirGestor(req);
-    const token=await tokenOLX();
-    const telefone=String(process.env.OLX_TELEFONE||'').replace(/\D/g,''),cep=String(process.env.OLX_CEP||'').replace(/\D/g,'');
-    if(!telefone||!cep){res.status(409).json({erro:'Falta OLX_TELEFONE ou OLX_CEP no .env'});return;}
-    const v=req.body||{};
-    const chave=idOLX(v.zeroKmSiteId?'ZK'+v.zeroKmSiteId:v.placa);
-    if(!chave){res.status(400).json({erro:'Placa não informada'});return;}
-    const site=await siteDoCarro(v);
-    const preco=Math.round(Number(String(v.preco||(site&&site.preco)||'').replace(/[^\d.]/g,''))||0);
-    const fotos=((site&&site.fotos)||[]).map(u=>typeof u==='string'?u:u&&u.url).filter(Boolean);
-    const falta=[];
-    if(!(preco>1))falta.push('preço');
-    if(!fotos.length)falta.push('fotos no site');
-    if(!v.marcaId||!v.modeloId||!v.versaoId)falta.push('marca/modelo/versão do catálogo da OLX');
-    const anoModelo=String(v.anoModelo||String((site&&site.ano)||'').split('/').pop()||'').replace(/\D/g,'');
-    if(!anoModelo)falta.push('ano');
-    const zero=!!v.zeroKmSiteId;
-    const placa=String(v.placa||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-    if(!zero&&placa.length!==7)falta.push('placa');
-    if(falta.length){res.status(422).json({erro:'Faltam dados: '+falta.join(', ')});return;}
-    const params={vehicle_brand:String(v.marcaId),vehicle_model:String(v.modeloId),vehicle_version:String(v.versaoId),regdate:anoModelo,
-      mileage:zero?0:(parseInt(String(v.km||(site&&site.km)||'0').replace(/\D/g,''),10)||0)};
-    if(zero)params.zero_km=1;else params.vehicle_tag=placa;
-    const f=COMB[norm(v.combustivel||(site&&site.combustivel))];if(f)params.fuel=f;
-    const c=CAMBIO[norm(v.cambio||(site&&site.cambio))];if(c)params.gearbox=c;
-    const cor=COR[norm(v.cor||(site&&site.cor)).split(/\s+/)[0]];if(cor)params.carcolor=cor;
-    const portas=String(v.portas||(site&&site.portas)||'');if(portas==='2')params.doors='1';else if(portas==='3')params.doors='3';else if(portas==='4'||portas==='5')params.doors='2';
-    const titulo=[v.marca,v.modelo,v.versao].filter(Boolean).join(' ').slice(0,90)||'Veículo RT Car';
-    const corpo=String((site&&site.descricao)||`${titulo} ${anoModelo}. Venha conhecer na RT Car, em Brusque/SC!`).replace(/^(?![\s\S]*9281[\s.-]?2847)([\s\S]*)$/,(m)=>m.trim()+' Fale com a gente pelo WhatsApp (47) 99281-2847.').slice(0,6000);
-    const anuncio={id:chave,operation:'insert',category:2020,subject:titulo.length>=2?titulo:'Veículo RT Car',body:corpo.length>=2?corpo:'Veículo RT Car',
-      phone:Number(telefone),type:'s',price:preco,zipcode:cep,images:[...new Set(fotos)].slice(0,20),params};
-    const r=await olxPost('/autoupload/import',{access_token:token,ad_list:[anuncio]},'PUT');
-    const ok=r.body&&r.body.statusCode===0;
-    await db.collection('olx_anuncios').doc(chave).set({id:chave,placa:v.placa||'',zeroKmSiteId:v.zeroKmSiteId||'',titulo,preco,ultimoEnvio:new Date().toISOString(),enviadoPor:dec.email||'',
-      importToken:(r.body&&r.body.token)||'',status:ok?'enviado':'erro',erro:ok?'':JSON.stringify(r.body).slice(0,1000),
-      escolhidos:{marcaId:String(v.marcaId),modeloId:String(v.modeloId),versaoId:String(v.versaoId)}},{merge:true});
-    if(!ok){res.status(422).json({erro:'A OLX recusou: '+((r.body&&r.body.statusMessage)||'erro'),detalhe:r.body&&r.body.errors});return;}
-    res.json({ok:true,id:chave,status:'enviado - a OLX revisa antes de publicar'});
-  }catch(e){console.error(e);res.status(e.status||500).json({erro:e.message||String(e)});}
+    res.json(await publicarOLX(req.body||{},dec.email||''));
+  }catch(e){if(e.status!==422)console.error(e);res.status(e.status||500).json({erro:e.message||String(e),...(e.detalhe!==undefined?{detalhe:e.detalhe}:{})});}
 });
 
 exports.olxDespublicar=onRequest({region:'southamerica-east1',cors:true},async(req,res)=>{
@@ -267,6 +286,38 @@ exports.olxAnunciosStatus=onRequest({region:'southamerica-east1',cors:true,timeo
     }
     res.json({conectado:true,conta:cfg.contaOLX||'',anuncios,nossos});
   }catch(e){console.error(e);res.status(e.status||500).json({erro:e.message||String(e)});}
+});
+
+/* 14/12/2026 (Aline: preco mudou no sistema/site -> muda em todos os portais sozinho): a cada
+   30 min, anuncio enviado (status 'enviado') cujo preco do site e' diferente do ultimo enviado ->
+   reenvia (insert com o mesmo id = atualiza) com o preco novo. Sem marca/modelo/versao guardados
+   (escolhidos) pula e registra no log. Nunca tira anuncio. */
+const {onSchedule}=require('firebase-functions/v2/scheduler');
+exports.olxPrecoAuto=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:540},async()=>{
+  const p=await lerPrivado();if(!p.accessToken){console.log('olxPrecoAuto: OLX não conectada');return;}
+  const snap=await db.collection('olx_anuncios').where('status','==','enviado').get();
+  const feitos=[],log=[];
+  for(const d of snap.docs){
+    const a=d.data();
+    try{
+      const site=await siteDoCarro({placa:a.placa||(a.zeroKmSiteId?'':d.id),zeroKmSiteId:a.zeroKmSiteId||''});
+      if(!site||site.oculto)continue;
+      const novo=Math.round(Number(String(site.preco||'').replace(/[^\d.]/g,''))||0);
+      const antes=Math.round(Number(a.preco)||0);
+      if(!(novo>1)||novo===antes)continue;
+      const esc=a.escolhidos||{};
+      if(!esc.marcaId||!esc.modeloId||!esc.versaoId||esc.marcaId==='undefined'){log.push(d.id+':sem marca/modelo/versão guardados (reenviar pela tela)');continue;}
+      const dd=a.dados||{};
+      await publicarOLX({placa:a.placa||(a.zeroKmSiteId?'':d.id),zeroKmSiteId:a.zeroKmSiteId||'',marcaId:esc.marcaId,modeloId:esc.modeloId,versaoId:esc.versaoId,
+        marca:dd.marca||'',modelo:dd.modelo||'',versao:dd.versao||'',preco:novo,auto:true},'automático (preço do site)');
+      feitos.push(`${a.titulo||[site.marca,site.modelo].filter(Boolean).join(' ')} ${a.placa||d.id}: R$ ${antes.toLocaleString('pt-BR')} → R$ ${novo.toLocaleString('pt-BR')}`.trim());
+      log.push(d.id+':'+antes+'->'+novo);
+    }catch(e){log.push(d.id+':erro '+String(e.message).slice(0,100));}
+  }
+  console.log('olxPrecoAuto',JSON.stringify({total:snap.size,atualizados:feitos.length,log}));
+  if(!feitos.length)return;
+  const NL=String.fromCharCode(10);
+  await db.collection('mensagens_avulsas').add({destino:'Aline',texto:'💲 Preços atualizados automaticamente em OLX:'+NL+feitos.join(NL),enviadaEm:'',criadaEm:new Date().toISOString(),origem:'olxPrecoAuto'});
 });
 
 // Uso interno (despublicar-vendidos.js, 25/11/2026) - nao e' function exportada
