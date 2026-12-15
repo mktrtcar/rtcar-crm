@@ -98,7 +98,8 @@ function dadosDoSistema(depois,camposBloqueados,atual){
   // Contrato 1.2: evId (identidade fixa do carro), status do sistema (etiqueta
   // "EM PREPARAÇÃO" no site) e alerta de preco <= FIPE (aviso no admin).
   if(depois.evId)dados.evId=depois.evId;
-  dados.statusSistema=depois.status||'';
+  // 15/12/2026 (Aline): 'statusSistema' em camposBloqueados = admin tirou o selo EM PREPARACAO (fotos adiantadas); o sistema nao recoloca.
+  if(!camposBloqueados.includes('statusSistema'))dados.statusSistema=depois.status||'';
   if(depois.precoAbaixoFipe!==undefined)dados.precoAbaixoFipe=!!depois.precoAbaixoFipe;
   return dados;
 }
