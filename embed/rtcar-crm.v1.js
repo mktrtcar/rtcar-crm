@@ -1537,10 +1537,12 @@ function porVendedorDoDia(lista){
   return Object.entries(m).sort((a,b)=>b[1]-a[1]);
 }
 function vendasPorPeriodoMk(nomes,iniISO,fimISO){
-  const base=nomes?G.mk.leads.filter(l=>nomes.includes(l.captador)):G.mk.leads;
+  // 15/12/2026 (Aline): lead REPLICADO pra pessoa tambem conta no painel dela (ex.: Miguel, captador Janderson, replicado = compra da Milena)
+  const base=nomes?G.mk.leads.filter(l=>nomes.includes(l.captador)||nomes.includes(l.captadorReplicado)):G.mk.leads;
   const vendidos=base.filter(l=>l.st==='vendido'&&vendaNoPeriodoISO(l,iniISO,fimISO));
   const porVendedor={};
   vendidos.forEach(l=>{const v=quemVendeuOuComprou(l);porVendedor[v]=(porVendedor[v]||0)+1;if(l.captadorReplicado)porVendedor[l.captadorReplicado]=(porVendedor[l.captadorReplicado]||0)+1;});
+  if(nomes)Object.keys(porVendedor).forEach(k=>{if(!nomes.includes(k))delete porVendedor[k];});
   return{total:vendidos.length,porVendedor};
 }
 function abrirDrillMkPeriodo(chave,nomesStr,iniISO,fimISO){
