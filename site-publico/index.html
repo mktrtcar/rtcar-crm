@@ -436,7 +436,8 @@ function fotoUrl(id, n){ const v=ESTOQUE.find(x=>x.id===id); return (v&&v.fotos&
 
 // 29/10/2026 (pedido da Aline): carro sem foto mostra a arte "Em preparação".
 const FOTO_PREP = "/fotos/em-preparacao.jpg";
-function emPreparacao(v){ return v.statusSistema === 'em_preparacao'; }
+// 15/12/2026 (Aline): etiqueta EM PREPARACAO so' para carro sem foto (a arte ja' diz isso); carro com foto nunca mostra, mesmo em preparacao no sistema.
+function emPreparacao(v){ return false; }
 function cardFoto(v){
   const badge = v.precoDe ? `<div class="card-badge">OPORTUNIDADE</div>` : '';
   if(!v.fotos.length){
