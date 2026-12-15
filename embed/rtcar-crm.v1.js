@@ -699,7 +699,7 @@ function renderMarketing(){
     </div>
     <div class="tb-spacer"></div>
     <div class="tb-filters-inline">
-      ${(G.user?.r==='master'||G.user?.r==='manager'||G.user?.r==='assistente')?`<select class="select-sm" onchange="__G().mk.filtroCaptador=this.value;renderMarketing()" style="min-width:120px"><option value="">👤 Vendedor</option>${['Aline',...VENDEDORES_ATIVOS].map(v=>`<option${G.mk.filtroCaptador===v?' selected':''}>${v}</option>`).join('')}</select>`:`<span class="badge" style="background:var(--bluel);color:var(--blue);font-size:12px;padding:6px 12px"><i class="ti ti-user"></i> Meus leads — ${G.user?.n||''}</span>`}
+      ${(G.user?.r==='master'||G.user?.r==='manager'||G.user?.r==='assistente')?`<select class="select-sm" onchange="__G().mk.filtroCaptador=this.value;renderMarketing()" style="min-width:120px"><option value="">👤 Vendedor</option>${['Aline',...VENDEDORES_FILTRO].map(v=>`<option${G.mk.filtroCaptador===v?' selected':''}>${v}</option>`).join('')}</select>`:`<span class="badge" style="background:var(--bluel);color:var(--blue);font-size:12px;padding:6px 12px"><i class="ti ti-user"></i> Meus leads — ${G.user?.n||''}</span>`}
       <input type="date" id="mk-data-inicio" class="select-sm" title="Data início" value="${G.mk.filtroDataInicio}" onchange="if(aplicarDataFiltro(__G().mk,'filtroDataInicio',this.value))setTimeout(renderMarketing)" style="width:130px">
       <input type="date" id="mk-data-fim" class="select-sm" title="Data fim" value="${G.mk.filtroDataFim}" onchange="if(aplicarDataFiltro(__G().mk,'filtroDataFim',this.value))setTimeout(renderMarketing)" style="width:130px">
       ${(G.mk.filtroCaptador||G.mk.filtroDataInicio||G.mk.filtroDataFim)?'<button class="btn btn-outline btn-sm" onclick="__G().mk.filtroCaptador=\'\';__G().mk.filtroDataInicio=\'\';__G().mk.filtroDataFim=\'\';renderMarketing()"><i class=\"ti ti-x\"></i></button>':''}
@@ -4403,6 +4403,8 @@ veiculoPlaca:document.getElementById('f-veiculo-placa').value.trim(),veiculoTroc
 // vendedor/captador (dropdown, Transferir, Replicar) - ver tambem a trava
 // em salvarLead().
 const VENDEDORES_ATIVOS=['Marcela','Rafael','Milena','Janderson','Maicon','Rubens','Jean','Guilmara','Isadora']; // Ezequiel (vendedor) saiu - 22/10/2026; Victor saiu e Isadora entrou - 15/12/2026
+// 15/12/2026 (Aline): quem saiu continua no FILTRO de vendedor (pra achar e transferir os leads dele), mas nao recebe lead novo.
+const VENDEDORES_FILTRO=[...VENDEDORES_ATIVOS,'Victor'];
 // Popup de "Transferir/Replicar/Vendedor" abre pra baixo por padrao - no
 // ultimo card de cada coluna (perto do fim da tela) isso cortava a lista,
 // escondendo os ultimos nomes. Agora mede se cabe embaixo e, se nao couber,
@@ -7774,7 +7776,7 @@ function renderIA(cnt){
             </select>
             <select onchange="__G().ia.filtroVendedor=this.value;renderIA(document.getElementById('cnt'))" style="padding:7px;border:1.5px solid var(--bdr);border-radius:8px;font-size:12px;font-family:var(--f)">
               <option value="">Todos os vendedores</option>
-              ${VENDEDORES_ATIVOS.map(v=>`<option value="${v}"${G.ia.filtroVendedor===v?' selected':''}>${v}</option>`).join('')}
+              ${VENDEDORES_FILTRO.map(v=>`<option value="${v}"${G.ia.filtroVendedor===v?' selected':''}>${v}</option>`).join('')}
             </select>
           </div>
           <div style="flex:1;overflow-y:auto;padding:6px">${listaHtml}</div>
