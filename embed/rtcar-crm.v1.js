@@ -1835,9 +1835,11 @@ function statsGeralIntervalo(iniISO,fimISO){
   // (a pedido da Aline, 02/09/2026: "compra é do marketing").
   const leadsPorCanalMkt={};ORIGENS_MK.marketing.forEach(o=>{leadsPorCanalMkt[o]=leadsNoPeriodo.filter(l=>l.origem===o).length;});
   const leadsCompra=leadsNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)&&!canalCompraMilena(l)).length;
-  leadsPorCanalMkt['Compra']=leadsCompra;
-  leadsPorCanalMkt['Marketing Compra']=leadsNoPeriodo.filter(ehMarketingCompra).length;
+  // 15/12/2026 (Aline): sem linha 'Compra' - lead de Compra antigo (sem canal) entra em Marketing Compra;
+  // Prospecção Compra aparece no quadro mas conta no Total Outros (nao soma no Total do Marketing).
+  leadsPorCanalMkt['Marketing Compra']=leadsNoPeriodo.filter(ehMarketingCompra).length+leadsCompra;
   const totalLeadsMkt=Object.values(leadsPorCanalMkt).reduce((a,b)=>a+b,0);
+  leadsPorCanalMkt['Prospecção Compra (conta em Outros)']=leadsNoPeriodo.filter(ehProspeccaoCompra).length;
   const leadsPassanteLojaEvento=leadsNoPeriodo.filter(l=>['Passante','Loja','Evento Externo'].includes(l.origem)).length;
   const leadsMyBusinessOutra=leadsNoPeriodo.filter(l=>['My Business','Outra'].includes(l.origem)).length;
   const leadsCarteiraProspIndic=leadsNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)||ehProspeccaoCompra(l)).length;
@@ -1855,9 +1857,11 @@ function statsGeralIntervalo(iniISO,fimISO){
   const leadsChegaramNoPeriodo=G.mk.leads.filter(l=>leadChegouNoPeriodo(l,iniISO,fimISO));
   const leadsPorCanalMktChegada={};ORIGENS_MK.marketing.forEach(o=>{leadsPorCanalMktChegada[o]=leadsChegaramNoPeriodo.filter(l=>l.origem===o).length;});
   const leadsCompraChegada=leadsChegaramNoPeriodo.filter(l=>ORIGENS_MK.compra.includes(l.origem)&&!canalCompraMilena(l)).length;
-  leadsPorCanalMktChegada['Compra']=leadsCompraChegada;
-  leadsPorCanalMktChegada['Marketing Compra']=leadsChegaramNoPeriodo.filter(ehMarketingCompra).length;
+  // 15/12/2026 (Aline): sem linha 'Compra' - lead de Compra antigo (sem canal) entra em Marketing Compra;
+  // Prospecção Compra aparece no quadro mas conta no Total Outros (nao soma no Total do Marketing).
+  leadsPorCanalMktChegada['Marketing Compra']=leadsChegaramNoPeriodo.filter(ehMarketingCompra).length+leadsCompraChegada;
   const totalLeadsMktChegada=Object.values(leadsPorCanalMktChegada).reduce((a,b)=>a+b,0);
+  leadsPorCanalMktChegada['Prospecção Compra (conta em Outros)']=leadsChegaramNoPeriodo.filter(ehProspeccaoCompra).length;
   const leadsPassanteLojaEventoChegada=leadsChegaramNoPeriodo.filter(l=>['Passante','Loja','Evento Externo'].includes(l.origem)).length;
   const leadsMyBusinessOutraChegada=leadsChegaramNoPeriodo.filter(l=>['My Business','Outra'].includes(l.origem)).length;
   const leadsCarteiraProspIndicChegada=leadsChegaramNoPeriodo.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)||ehProspeccaoCompra(l)).length;
@@ -2206,7 +2210,7 @@ function abrirDrill(tipo,chave,iniISO,fimISO){
   let titulo='',itens=[],colunas=[];
   if(tipoBase==='leadsCanal'){
     titulo=`Leads — ${chave}${sufTitulo}`;
-    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(chave==='Marketing Compra'?ehMarketingCompra(l):(l.origem===chave&&!(chave==='Compra'&&canalCompraMilena(l)))))
+    itens=G.mk.leads.filter(l=>porData(l,iniISO,fimISO)&&(chave==='Marketing Compra'?(ehMarketingCompra(l)||(l.origem==='Compra'&&!canalCompraMilena(l))):String(chave).startsWith('Prospecção Compra')?ehProspeccaoCompra(l):(l.origem===chave&&!(chave==='Compra'&&canalCompraMilena(l)))))
       .map(l=>[l.clienteNome||'(sem nome)',l.veiculo||'',vendedorLead(l)]);
     colunas=['Cliente','Veículo','Vendedor'];
   }else if(tipoBase==='leadsGrupoOutros'){
@@ -2521,7 +2525,7 @@ function renderRelatoriosMk(cnt){
   const porCanal={};ORIGENS_MK.marketing.forEach(o=>{const n=all.filter(l=>l.origem===o).length;if(n>0)porCanal[o]=n;});
   const porCap={};all.forEach(l=>{const c=l.captador||l.by||'?';porCap[c]=(porCap[c]||0)+1;});
   const funil={};COLS_MK.forEach(col=>{funil[col.id]=all.filter(l=>l.st===col.id).length;});
-  const convPorOrigem={};all.forEach(l=>{const k=l.origem||'—';if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
+  const convPorOrigem={};all.forEach(l=>{const k=l.origem==='Compra'?(canalCompraMilena(l)||'Marketing Compra'):(l.origem||'—');if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
   const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';const ks=[k];if(l.captadorReplicado&&l.captadorReplicado!==k)ks.push(l.captadorReplicado);/* 15/12/2026 (Aline): lead replicado conta tambem pra quem recebeu a replica (ex.: Miguel = compra da Milena + venda do Janderson) */ks.forEach(c=>{if(!convPorCap[c])convPorCap[c]={total:0,vendidos:0};convPorCap[c].total++;if(l.st==='vendido')convPorCap[c].vendidos++;});});
   const motivosPerda={};all.filter(l=>l.st==='perdido'&&l.motivoPerda).forEach(l=>{motivosPerda[l.motivoPerda]=(motivosPerda[l.motivoPerda]||0)+1;});
   const vendasRecuperadas=all.filter(l=>l.vendaRecuperada).length;
@@ -2541,6 +2545,8 @@ function renderRelatoriosMk(cnt){
         <div class="rp-row"><span>Carteira + Prospecção + Indicação + Recompra</span><strong>${all.filter(l=>['Carteira','Prospecção','Indicação','Recompra'].includes(l.origem)).length}</strong></div>
         <div class="rp-row rp-total"><span>Total Outros</span><strong>${outrosLeads.length}</strong></div>
         <div class="rp-sec-title" style="margin-top:14px">🛒 Lead Compra</div>
+        <div class="rp-row"><span>Marketing Compra</span><strong>${compraLeads.filter(l=>!ehProspeccaoCompra(l)).length}</strong></div>
+        <div class="rp-row"><span>Prospecção Compra</span><strong>${compraLeads.filter(ehProspeccaoCompra).length}</strong></div>
         <div class="rp-row rp-total"><span>Compra (Milena)</span><strong>${compraLeads.length}</strong></div>
       </div>
       <div class="rp-section">
@@ -2612,7 +2618,7 @@ function exportarRelatorioCSV(){
   const porCanal={};all.forEach(l=>{const k=l.origem||'—';porCanal[k]=(porCanal[k]||0)+1;});
   const porCap={};all.forEach(l=>{const c=l.captador||l.by||'—';porCap[c]=(porCap[c]||0)+1;});
   const funil={};COLS_MK.forEach(col=>{funil[col.id]=all.filter(l=>l.st===col.id).length;});
-  const convPorOrigem={};all.forEach(l=>{const k=l.origem||'—';if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
+  const convPorOrigem={};all.forEach(l=>{const k=l.origem==='Compra'?(canalCompraMilena(l)||'Marketing Compra'):(l.origem||'—');if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
   const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';const ks=[k];if(l.captadorReplicado&&l.captadorReplicado!==k)ks.push(l.captadorReplicado);/* 15/12/2026 (Aline): lead replicado conta tambem pra quem recebeu a replica (ex.: Miguel = compra da Milena + venda do Janderson) */ks.forEach(c=>{if(!convPorCap[c])convPorCap[c]={total:0,vendidos:0};convPorCap[c].total++;if(l.st==='vendido')convPorCap[c].vendidos++;});});
   const motivosPerda={};all.filter(l=>l.st==='perdido'&&l.motivoPerda).forEach(l=>{motivosPerda[l.motivoPerda]=(motivosPerda[l.motivoPerda]||0)+1;});
   const linhas=[[`Reporte de Leads — ${G.mk.filtroDataInicio||'—'} até ${G.mk.filtroDataFim||'hoje'}`],[]];
