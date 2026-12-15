@@ -2877,13 +2877,13 @@ function renderRelatoriosMk(cnt){
   const visitasCompra=visitas.filter(l=>ORIGENS_MK.compra.includes(l.origem));
   const semVisitas=all.filter(l=>!['vendido','perdido'].includes(l.st)&&!teveVisita(l));
   const vendas=all.filter(l=>l.st==='vendido');
-  const vendaCompra=vendas.filter(l=>ORIGENS_MK.compra.includes(l.origem));
+  const vendaCompra=vendas.filter(l=>ORIGENS_MK.compra.includes(l.origem)||(typeof replicaCompraTroca==='function'&&replicaCompraTroca(l)));
   // Reporte por canal de marketing
   const porCanal={};ORIGENS_MK.marketing.forEach(o=>{const n=all.filter(l=>l.origem===o).length;if(n>0)porCanal[o]=n;});
   const porCap={};all.forEach(l=>{const c=l.captador||l.by||'?';porCap[c]=(porCap[c]||0)+1;});
   const funil={};COLS_MK.forEach(col=>{funil[col.id]=all.filter(l=>l.st===col.id).length;});
   const convPorOrigem={};all.forEach(l=>{const k=l.origem||'—';if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
-  const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';if(!convPorCap[k])convPorCap[k]={total:0,vendidos:0};convPorCap[k].total++;if(l.st==='vendido')convPorCap[k].vendidos++;});
+  const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';const ks=[k];if(l.captadorReplicado&&l.captadorReplicado!==k)ks.push(l.captadorReplicado);/* 15/12/2026 (Aline): lead replicado conta tambem pra quem recebeu a replica (ex.: Miguel = compra da Milena + venda do Janderson) */ks.forEach(c=>{if(!convPorCap[c])convPorCap[c]={total:0,vendidos:0};convPorCap[c].total++;if(l.st==='vendido')convPorCap[c].vendidos++;});});
   const motivosPerda={};all.filter(l=>l.st==='perdido'&&l.motivoPerda).forEach(l=>{motivosPerda[l.motivoPerda]=(motivosPerda[l.motivoPerda]||0)+1;});
   const vendasRecuperadas=all.filter(l=>l.vendaRecuperada).length;
   wrap.innerHTML=`
@@ -2974,7 +2974,7 @@ function exportarRelatorioCSV(){
   const porCap={};all.forEach(l=>{const c=l.captador||l.by||'—';porCap[c]=(porCap[c]||0)+1;});
   const funil={};COLS_MK.forEach(col=>{funil[col.id]=all.filter(l=>l.st===col.id).length;});
   const convPorOrigem={};all.forEach(l=>{const k=l.origem||'—';if(!convPorOrigem[k])convPorOrigem[k]={total:0,vendidos:0};convPorOrigem[k].total++;if(l.st==='vendido')convPorOrigem[k].vendidos++;});
-  const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';if(!convPorCap[k])convPorCap[k]={total:0,vendidos:0};convPorCap[k].total++;if(l.st==='vendido')convPorCap[k].vendidos++;});
+  const convPorCap={};all.forEach(l=>{const k=l.captador||l.by||'—';const ks=[k];if(l.captadorReplicado&&l.captadorReplicado!==k)ks.push(l.captadorReplicado);/* 15/12/2026 (Aline): lead replicado conta tambem pra quem recebeu a replica (ex.: Miguel = compra da Milena + venda do Janderson) */ks.forEach(c=>{if(!convPorCap[c])convPorCap[c]={total:0,vendidos:0};convPorCap[c].total++;if(l.st==='vendido')convPorCap[c].vendidos++;});});
   const motivosPerda={};all.filter(l=>l.st==='perdido'&&l.motivoPerda).forEach(l=>{motivosPerda[l.motivoPerda]=(motivosPerda[l.motivoPerda]||0)+1;});
   const linhas=[[`Reporte de Leads — ${G.mk.filtroDataInicio||'—'} até ${G.mk.filtroDataFim||'hoje'}`],[]];
   linhas.push(['Por Canal','Quantidade']);
