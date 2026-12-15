@@ -69,6 +69,7 @@ const USUARIOS=[
   {id:'u18',n:'Jaqueline',e:'documentos@rtcar.com.br',r:'assistente'},
   // 27/11/2026 (Aline): assistente de marketing / social media - so' Workshop, Anuncios e Site
   {id:'u19',n:'Samuel',  e:'samuelrtcar@gmail.com',         r:'marketing'},
+  {id:'u20',n:'Isadora', e:'isadora.rtcar@gmail.com',       r:'seller'}, // vendedora nova 15/12/2026
 ];
 
 /* COLUNAS MARKETING */
@@ -924,7 +925,8 @@ function colunaOculta(colId){
   // ver e mover leads pra essa coluna. Victor (pedido da Aline, 01/09/2026),
   // Ezequiel (pedido da Aline, 30/09/2026 - vieram varios leads de resgate
   // transferidos pra ele).
-  if(colId==='resgate')return isSeller()&&!['Victor','Ezequiel'].includes(G.user?.n);
+  // 15/12/2026: Victor saiu; Isadora (vendedora nova) ve o Resgate (pedido da Aline).
+  if(colId==='resgate')return isSeller()&&!['Isadora','Ezequiel'].includes(G.user?.n);
   return false;
 }
 function isManager(){return G.user?.r==='manager'||G.user?.r==='master'||G.user?.r==='coordenadora'||G.user?.r==='dev';}
@@ -1701,7 +1703,7 @@ function renderDashboardHoje(cnt){
       ${offset!==0?'<button class="btn btn-outline btn-sm" onclick="__G().mk.hojeOffset=0;renderMarketing()">Voltar pra hoje</button>':''}
     </div>`;
   if(G.user?.r==='master'){
-    const TODOS_VENDEDORES=['Marcela','Rafael','Aline','Milena','Janderson','Maicon','Rubens','Jean','Victor','Guilmara','Ezequiel'];
+    const TODOS_VENDEDORES=['Marcela','Rafael','Aline','Milena','Janderson','Maicon','Rubens','Jean','Victor','Guilmara','Ezequiel','Isadora'];
     const stTodos=statsDoDiaMk(TODOS_VENDEDORES,offset);
     const diaISO=hojeISOlocal(offset);
     // mesma lista de origens que o webhook-autoconf usa pra pular a I.A.
@@ -3045,7 +3047,7 @@ window.removerVeiculoTroca=removerVeiculoTroca;
    O contador é incrementado via fieldTransform atômico do Firestore (increment), em vez de
    ler-e-gravar em duas chamadas separadas — assim duas criações de lead ao mesmo tempo nunca
    leem o mesmo número e caem no mesmo vendedor. */
-const RODIZIO_VENDEDORES=['Janderson','Maicon','Victor','Ezequiel'];
+const RODIZIO_VENDEDORES=['Janderson','Maicon','Isadora','Ezequiel']; // 15/12/2026: Victor saiu, Isadora entrou na esteira
 async function proximoVendedorRodizio(){
   if(!RODIZIO_VENDEDORES.length)return'';
   if(G.mk.modoDemo){
@@ -4400,7 +4402,7 @@ veiculoPlaca:document.getElementById('f-veiculo-placa').value.trim(),veiculoTroc
 // e o mes contou errado). Tirada da lista de quem pode ser escolhido como
 // vendedor/captador (dropdown, Transferir, Replicar) - ver tambem a trava
 // em salvarLead().
-const VENDEDORES_ATIVOS=['Marcela','Rafael','Milena','Janderson','Maicon','Rubens','Jean','Victor','Guilmara']; // Ezequiel (vendedor) saiu - 22/10/2026
+const VENDEDORES_ATIVOS=['Marcela','Rafael','Milena','Janderson','Maicon','Rubens','Jean','Guilmara','Isadora']; // Ezequiel (vendedor) saiu - 22/10/2026; Victor saiu e Isadora entrou - 15/12/2026
 // Popup de "Transferir/Replicar/Vendedor" abre pra baixo por padrao - no
 // ultimo card de cada coluna (perto do fim da tela) isso cortava a lista,
 // escondendo os ultimos nomes. Agora mede se cabe embaixo e, se nao couber,
@@ -4888,7 +4890,7 @@ window.encaminharParaAtendimentoMk=encaminharParaAtendimentoMk;
 async function encaminharTodosIA(){
   const alvos=G.mk.leads.filter(l=>l.st==='ia'&&!(l.eloaEnviadoEm&&l.eloaEnviadoEm!=='NUMERO_INVALIDO')&&!(l.conversaEloa&&l.conversaEloa.length));
   if(!alvos.length){toast('Nenhum lead pendente na I.A.');return;}
-  if(!confirm(`Isso vai mover ${alvos.length} lead(s) da I.A. direto pra Atendimento, sorteando um vendedor (Janderson/Maicon/Victor) pra cada um. Confirma?`))return;
+  if(!confirm(`Isso vai mover ${alvos.length} lead(s) da I.A. direto pra Atendimento, sorteando um vendedor (Janderson/Maicon/Isadora) pra cada um. Confirma?`))return;
   toast(`Encaminhando ${alvos.length} lead(s)...`,'gold',6000);
   let ok=0;
   for(const lead of alvos){
@@ -6351,7 +6353,7 @@ async function excluirClienteRel(id){
   try{if(!G.rel.modoDemo)await db.collection('clientes_rel').doc(id).delete();}catch(e){console.error(e);}
   toast('Cliente removido');renderRelacionamento();
 }
-const VENDEDORES_CARTEIRA=['Rafael','Maicon','Janderson','Victor'];
+const VENDEDORES_CARTEIRA=['Rafael','Maicon','Janderson','Victor','Isadora'];
 let _vendedorPopup=null;
 function abrirVendedorPopup(id,e){
   e.stopPropagation();

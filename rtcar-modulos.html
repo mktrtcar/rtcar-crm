@@ -3410,7 +3410,7 @@ window.removerVeiculoTroca=removerVeiculoTroca;
    O contador é incrementado via fieldTransform atômico do Firestore (increment), em vez de
    ler-e-gravar em duas chamadas separadas — assim duas criações de lead ao mesmo tempo nunca
    leem o mesmo número e caem no mesmo vendedor. */
-const RODIZIO_VENDEDORES=['Janderson','Maicon','Victor','Ezequiel'];
+const RODIZIO_VENDEDORES=['Janderson','Maicon','Isadora','Ezequiel']; // 15/12/2026: Victor saiu, Isadora entrou na esteira
 async function proximoVendedorRodizio(){
   if(!RODIZIO_VENDEDORES.length)return'';
   if(G.mk.modoDemo){
@@ -5246,7 +5246,7 @@ window.encaminharParaAtendimentoMk=encaminharParaAtendimentoMk;
 async function encaminharTodosIA(){
   const alvos=G.mk.leads.filter(l=>l.st==='ia'&&!(l.eloaEnviadoEm&&l.eloaEnviadoEm!=='NUMERO_INVALIDO')&&!(l.conversaEloa&&l.conversaEloa.length));
   if(!alvos.length){toast('Nenhum lead pendente na I.A.');return;}
-  if(!confirm(`Isso vai mover ${alvos.length} lead(s) da I.A. direto pra Atendimento, sorteando um vendedor (Janderson/Maicon/Victor) pra cada um. Confirma?`))return;
+  if(!confirm(`Isso vai mover ${alvos.length} lead(s) da I.A. direto pra Atendimento, sorteando um vendedor (Janderson/Maicon/Isadora) pra cada um. Confirma?`))return;
   toast(`Encaminhando ${alvos.length} lead(s)...`,'gold',6000);
   let ok=0;
   for(const lead of alvos){

@@ -137,7 +137,8 @@ console.log(`Config de telefones — vendedores com WhatsApp: ${Object.keys(WHAT
 // Victor entrou desativado (ver leads_config/rodizio.ativos, painel
 // Integracoes do CRM) - so participa do sorteio quando a Aline ligar ele
 // la. (WhatsApp dele ja cadastrado em WHATSAPP_VENDEDORES acima.)
-const RODIZIO_VENDEDORES = ['Janderson', 'Maicon', 'Victor'];
+// 15/12/2026 (Aline): Victor saiu; Isadora (vendedora nova) entrou na esteira.
+const RODIZIO_VENDEDORES = ['Janderson', 'Maicon', 'Isadora'];
 let filaRodizio = Promise.resolve(); // serializa leitura+escrita do contador — evita dois clientes respondendo quase juntos "empatarem" no mesmo vendedor
 function atribuirVendedorRodizio() {
   const proxima = filaRodizio.then(async () => {
