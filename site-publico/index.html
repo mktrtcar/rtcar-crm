@@ -161,6 +161,7 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
 .card-foto img{width:100%;height:100%;object-fit:cover;transition:transform .3s}
 .card:hover .card-foto img{transform:scale(1.05)}
 .card-badge{position:absolute;top:10px;left:10px;background:var(--red);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.3px;padding:4px 10px;border-radius:20px;box-shadow:0 3px 10px rgba(232,67,30,.35)}
+.badge-chegando{position:absolute;top:10px;right:10px;z-index:2;background:#c8941e;color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 10px;border-radius:20px;box-shadow:0 3px 10px rgba(0,0,0,.35)}
 .badge-prep{position:absolute;top:10px;right:10px;z-index:2;background:rgba(15,14,13,.82);color:#fff;font-size:10.5px;font-weight:800;letter-spacing:.6px;padding:4px 10px;border-radius:20px;border:1px solid rgba(255,255,255,.25)}
 .card-prep{width:100%;height:100%;background:linear-gradient(135deg,#232120,#161513);display:flex;align-items:center;justify-content:center;flex-direction:column;gap:8px;color:#6b6660}
 .card-prep .ti{font-size:28px;opacity:.7}
@@ -438,15 +439,27 @@ function fotoUrl(id, n){ const v=ESTOQUE.find(x=>x.id===id); return (v&&v.fotos&
 const FOTO_PREP = "/fotos/em-preparacao.jpg";
 // 15/12/2026 (Aline): etiqueta EM PREPARACAO so' para carro sem foto (a arte ja' diz isso); carro com foto nunca mostra, mesmo em preparacao no sistema.
 function emPreparacao(v){ return false; }
+// 16/12/2026 (contrato 1.3, Marcela/Aline): carro que ainda nao chegou na loja.
+// Com previsao futura (ou hoje): "CHEGANDO · previsão dd/mm"; previsao vencida ou vazia: so' "CHEGANDO".
+function chegandoTxt(v){
+  if(v.aChegar!==true)return '';
+  const p=String(v.previsaoChegada||'');
+  if(/^\d{4}-\d{2}-\d{2}$/.test(p)){
+    const h=new Date(),hoje=h.getFullYear()+'-'+String(h.getMonth()+1).padStart(2,'0')+'-'+String(h.getDate()).padStart(2,'0');
+    if(p>=hoje)return 'CHEGANDO · previsão '+p.slice(8,10)+'/'+p.slice(5,7);
+  }
+  return 'CHEGANDO';
+}
+function chegandoBadge(v){ const t=chegandoTxt(v); return t?`<div class="badge-chegando">${t}</div>`:''; }
 function cardFoto(v){
   const badge = v.precoDe ? `<div class="card-badge">OPORTUNIDADE</div>` : '';
   if(!v.fotos.length){
-    return `<img src="${FOTO_PREP}" alt="${v.marca} ${v.modelo} - em preparação" loading="lazy">`;
+    return `${chegandoBadge(v)}<img src="${FOTO_PREP}" alt="${v.marca} ${v.modelo} - em preparação" loading="lazy">`;
   }
   // Contrato do feed 1.2 (29/10/2026): carro "em preparação" no sistema aparece
   // com essa etiqueta (sem foto, a arte já diz isso).
   const prep = emPreparacao(v) ? `<div class="badge-prep">EM PREPARAÇÃO</div>` : '';
-  return `${badge}${prep}<img src="${fotoUrl(v.id,1)}" alt="${v.marca} ${v.modelo}" loading="lazy">`;
+  return `${badge}${prep}${chegandoBadge(v)}<img src="${fotoUrl(v.id,1)}" alt="${v.marca} ${v.modelo}" loading="lazy">`;
 }
 
 function cardHtml(v){
@@ -937,6 +950,7 @@ function renderDetalhe(id){
         <div class="galeria-principal" id="galeria-principal" style="position:relative">
           ${fotos ? `<img src="${fotoUrl(v.id,1)}" id="foto-grande">` : `<img src="${FOTO_PREP}" id="foto-grande" alt="Em preparação">`}
           ${fotos && emPreparacao(v) ? `<div class="badge-prep">EM PREPARAÇÃO</div>` : ''}
+          ${chegandoBadge(v)}
           ${fotos && fotos.length>1 ? `<button class="galeria-seta esq" aria-label="Foto anterior" onclick="passoFoto(-1)">&#8249;</button><button class="galeria-seta dir" aria-label="Próxima foto" onclick="passoFoto(1)">&#8250;</button><div class="galeria-contador" id="galeria-contador">1 / ${fotos.length}</div>` : ''}
         </div>
         ${modoAdmin ? `<div class="galeria-thumbs" style="margin-top:6px">

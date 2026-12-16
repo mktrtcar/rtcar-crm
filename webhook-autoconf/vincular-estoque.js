@@ -101,6 +101,9 @@ function dadosDoSistema(depois,camposBloqueados,atual){
   // 15/12/2026 (Aline): 'statusSistema' em camposBloqueados = admin tirou o selo EM PREPARACAO (fotos adiantadas); o sistema nao recoloca.
   if(!camposBloqueados.includes('statusSistema'))dados.statusSistema=depois.status||'';
   if(depois.precoAbaixoFipe!==undefined)dados.precoAbaixoFipe=!!depois.precoAbaixoFipe;
+  // Contrato 1.3 (16/12/2026, Marcela/Aline): carro que ainda nao chegou na loja -> etiqueta "CHEGANDO" no site.
+  dados.aChegar=depois.aChegar===true;
+  dados.previsaoChegada=dados.aChegar?String(depois.previsaoChegada||'').slice(0,10):'';
   return dados;
 }
 /* 03/11/2026 (pedido da Aline): combustivel, cambio, portas e carroceria nao
