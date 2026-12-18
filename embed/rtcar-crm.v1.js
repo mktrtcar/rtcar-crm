@@ -7823,8 +7823,23 @@ let _embedOpcoes=null;
 // logado tambem estiver cadastrado em USUARIOS (perfil/permissao deste
 // CRM); senao, mostra a tela de login normal (sem deslogar a sessao
 // compartilhada - isso derrubaria a pessoa do sistema principal tambem).
+// 18/12/2026: o Firebase as vezes ainda nao recuperou a sessao salva quando
+// o CRM monta (currentUser=null por um instante) - ai ficava parado na tela
+// de login mesmo com a sessao ativa. Agora espera a primeira resposta do
+// Firebase uma vez e entra sozinho se a sessao aparecer.
+let _autoLoginEsperando=false;
 function tentarAutoLogin(){
   const atual=fbAuth.currentUser;
+  if(!atual&&!_autoLoginEsperando){
+    _autoLoginEsperando=true;
+    const parar=fbAuth.onAuthStateChanged(usr=>{
+      parar();_autoLoginEsperando=false;
+      if(!usr||G.user)return;
+      const tela=document.getElementById('login-screen');
+      if(tela&&tela.classList.contains('hidden'))return;
+      tentarAutoLogin();
+    });
+  }
   if(!atual||!atual.email)return false;
   const u=USUARIOS.find(x=>x.e.toLowerCase()===atual.email.toLowerCase());
   if(!u)return false;
