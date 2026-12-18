@@ -47,7 +47,8 @@ header{background:var(--dark);color:#fff;position:sticky;top:0;z-index:50;border
 .header-top{max-width:1180px;margin:0 auto;padding:16px 20px;display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
 .logo{font-family:var(--s);font-size:27px;letter-spacing:.5px}
 .logo span{color:var(--red2)}
-.logo img{height:30px;width:auto;max-width:none;display:block}
+.logo img{height:46px;width:auto;max-width:none;display:block}
+@media (max-width:700px){.logo img{height:38px}}
 nav{display:flex;gap:26px;align-items:center;flex-wrap:wrap;row-gap:10px}
 @media (max-width:700px){nav{gap:14px 18px;justify-content:flex-end}}
 nav a.navlink{font-size:12.5px;font-weight:700;letter-spacing:.8px;opacity:.85;text-transform:uppercase}
@@ -132,6 +133,10 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
 .btn-filtro-toggle,.btn-ordenar-toggle{background:var(--bg2);border:1.5px solid var(--bdr);color:var(--tx);border-radius:var(--r);padding:0 16px;font-size:13px;font-weight:700;cursor:pointer;display:flex;align-items:center;gap:6px;white-space:nowrap;transition:all .15s}
 .btn-filtro-toggle:hover,.btn-ordenar-toggle:hover{background:var(--bg3)}
 .btn-filtro-toggle.on,.btn-ordenar-toggle.on{border-color:var(--red);color:var(--red)}
+/* 18/12/2026 (Aline): botao Promocoes - so carros com preco De/Por */
+.btn-promo{background:var(--bg2);border:1.5px solid var(--red);color:var(--red);border-radius:var(--r);padding:0 16px;font-size:13px;font-weight:800;cursor:pointer;white-space:nowrap}
+.btn-promo:hover{background:var(--bg3)}
+.btn-promo.on{background:var(--red);color:#fff}
 .ordenar-wrap{position:relative}
 .ordenar-dropdown{position:absolute;top:calc(100% + 6px);right:0;background:var(--bg2);border:1px solid var(--bdr);border-radius:var(--r);box-shadow:var(--shadow-hover);min-width:180px;z-index:20;overflow:hidden}
 .ordenar-dropdown div{padding:10px 16px;font-size:13px;cursor:pointer;color:var(--tx2);transition:background .12s}
@@ -347,6 +352,7 @@ const FOTOS_BASE = 'fotos';
 let ESTOQUE = [];
 let BANNERS = [];
 let filtroMarca = '';
+let filtroPromo = false; // 18/12/2026 (Aline): botao Promocoes
 let filtroBusca = '';
 let filtroCambio = '';
 let filtroCombustivel = '';
@@ -502,6 +508,7 @@ const _semAcento=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,''
 function veiculosFiltrados(){
   let lista = ESTOQUE.filter(v=>{
     if(filtroMarca && v.marca!==filtroMarca) return false;
+    if(filtroPromo && !(parsePreco(v.precoDe) > precoDefinido(v))) return false;
     if(filtroBusca){
       const b = _semAcento(filtroBusca).trim();
       const categoriaNome = ehMoto(v) ? 'moto motos motocicleta motocicletas' : 'carro carros automovel automoveis';
@@ -749,7 +756,6 @@ function marcasStripHtml(){
   return `<div class="marcas-strip-wrap">
     <div class="strip-arrow" onclick="scrollMarcas(-1)">‹</div>
     <div class="marcas-strip" id="marcas-strip">
-      <div class="marca-card todas ${filtroMarca===''?'on':''}" onclick="setMarca('')"><span style="font-size:28px">🚗</span><span>Todas</span></div>
       ${marcasComCarro().map(marcaCardHtml).join('')}
     </div>
     <div class="strip-arrow" onclick="scrollMarcas(1)">›</div>
@@ -800,6 +806,7 @@ function renderEstoque(){
         <input id="busca-input" placeholder="Pesquisar..." value="${filtroBusca}">
         <button class="busca-btn" onclick="aplicarBusca()">🔍</button>
       </div>
+      <button class="btn-promo ${filtroPromo?'on':''}" onclick="togglePromo()">🔥 Promoções</button>
       <button class="btn-filtro-toggle ${filtroPainelAberto?'on':''}" onclick="toggleFiltroPainel()">▽ Filtrar</button>
       <div class="ordenar-wrap">
         <button class="btn-ordenar-toggle ${ordenarDropdownAberto?'on':''}" onclick="toggleOrdenarDropdown()">Ordenar por ⇅</button>
@@ -825,12 +832,14 @@ function renderEstoque(){
 // tinha voltado. Agora limpa marca, busca e filtros e sobe pro topo.
 function irParaInicio(e){
   if(e) e.preventDefault();
-  filtroMarca=""; filtroBusca=""; filtroCambio=""; filtroCombustivel=""; filtroPrecoDe=""; filtroPrecoAte="";
+  filtroMarca=""; filtroPromo=false; filtroBusca=""; filtroCambio=""; filtroCombustivel=""; filtroPrecoDe=""; filtroPrecoAte="";
   ordenacao="relevancia"; filtroPainelAberto=false; ordenarDropdownAberto=false;
   if(location.hash==="#/estoque"||location.hash===""||location.hash==="#/") rotear(); else location.hash="#/estoque";
   window.scrollTo(0,0);
 }
-function setMarca(m){ filtroMarca = m; renderEstoque(); }
+// 18/12/2026 (Aline): sem o botao "Todas" - clicar de novo na marca escolhida tira o filtro
+function setMarca(m){ filtroMarca = (filtroMarca===m) ? '' : m; renderEstoque(); }
+function togglePromo(){ filtroPromo = !filtroPromo; renderEstoque(); }
 function aplicarBusca(){ renderEstoque(); }
 function scrollMarcas(dir){
   document.getElementById('marcas-strip').scrollBy({left: dir*220, behavior:'smooth'});
