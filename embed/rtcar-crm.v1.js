@@ -1012,6 +1012,9 @@ function renderKanbanMk(cnt){
     leads.sort((a,b)=>sinalOrdem*(chaveChegadaLead(a).localeCompare(chaveChegadaLead(b))||numLead(a)-numLead(b)));
     // 26/11/2026 (Aline): no Agendamento, o cartao com a data de agendamento mais proxima fica em cima
     // (25, 27, 28...); sem data vai pro fim. Empate segue a ordem de chegada.
+    // 18/12/2026 (Aline): no Resgate, quem ja recebeu registro (audio/recado) nos ultimos 7 dias
+    // desce pro fim da coluna; os que estao vermelhos (sem registro ha 7 dias) ficam em cima.
+    if(col.id==='resgate'){const lim=LIMITES_ALERTA_COL.resgate;const recente=l=>l.resgate_at&&!l.resgate_end&&(Date.now()-new Date(l.resgate_at).getTime())<=lim?1:0;leads.sort((x,y)=>recente(x)-recente(y)||chaveChegadaLead(x).localeCompare(chaveChegadaLead(y))||numLead(x)-numLead(y));}
     if(col.id==='agendamento')leads.sort((x,y)=>(x.agendamentoData||'9999').localeCompare(y.agendamentoData||'9999')||chaveChegadaLead(x).localeCompare(chaveChegadaLead(y))||numLead(x)-numLead(y));
     const div=document.createElement('div');div.className='kb-col';
     const head=document.createElement('div');head.className='kb-col-head';
