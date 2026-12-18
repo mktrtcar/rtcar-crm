@@ -1060,6 +1060,8 @@ function renderKanbanMk(cnt){
         // so' fica vermelho a partir dessa data, nao pelas 4h sem acao (20/10/2026).
         c.dataset.alertaAbordar=l.abordarEm;c.dataset.alertaAbordarHora=l.abordarHora||'';atualizarAlertaCard(c);
       }else if(LIMITES_ALERTA_COL[col.id]&&timerStart&&!timerEnd&&!l.aguardandoRetornoDesde){c.dataset.alertaDesde=timerStart;c.dataset.alertaLimite=LIMITES_ALERTA_COL[col.id];atualizarAlertaCard(c);}
+      // 18/12/2026 (Aline): card que a Eva jogou no Resgate sem nenhum registro (sem resgate_at) fica vermelho - ainda precisa do audio/recado
+      else if(col.id==='resgate'&&!timerStart&&!l.aguardandoRetornoDesde){c.dataset.alertaDesde='2000-01-01T00:00:00Z';c.dataset.alertaLimite=LIMITES_ALERTA_COL.resgate;atualizarAlertaCard(c);}
       const timerInline=col.timer&&timerStart&&!timerEnd?
         `<span class="live-timer" data-start="${timerStart}" style="color:#e8431e;font-weight:700;font-size:11px;letter-spacing:0.5px">calculando...</span>`:
         (col.timer&&timerStart&&timerEnd?
