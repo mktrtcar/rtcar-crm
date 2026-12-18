@@ -532,7 +532,7 @@ const LIMITE_ALERTA_CARD_MS=5*60*1000;
 // agendamento sem "Compareceu/Nao compareceu/Reagendado" (ver alertaData).
 // Agendamento sem data ou com resultado marcado e parado: 4h sem acao (25/11/2026)
 const LIMITE_AGENDAMENTO_PARADO_MS=4*60*60*1000;
-const LIMITES_ALERTA_COL={atendimento:5*60*1000,encantamento:4*60*60*1000,negociacao:4*60*60*1000,visita:5*60*1000,resgate:5*60*1000};
+const LIMITES_ALERTA_COL={atendimento:5*60*1000,encantamento:4*60*60*1000,negociacao:4*60*60*1000,visita:5*60*1000,resgate:7*24*60*60*1000}; // 18/12/2026 (Aline): Resgate = 7 dias depois do ultimo registro (audio/recado de resgate)
 function atualizarAlertaCard(el){
   if(!document.getElementById('crm-alerta-card-css')){
     const st=document.createElement('style');st.id='crm-alerta-card-css';
