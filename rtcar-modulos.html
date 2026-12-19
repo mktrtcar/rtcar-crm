@@ -5191,6 +5191,19 @@ async function confirmarPerda(){
   const id=G.mk.detailId,motivo=document.getElementById('perda-motivo').value,obs=document.getElementById('perda-obs').value.trim();
   if(!motivo){toast('Selecione o motivo','red');return;}
   const lead=G.mk.leads.find(l=>l.id===id);if(!lead)return;
+  // 19/12/2026 (Aline): "Nao respondeu" nao vai mais pra Perdido - vai pro Resgate
+  // (onde a Aline manda o audio), com a tag preta "Nunca respondeu" e sem
+  // resgate_at (card vermelho no topo da coluna ate ela registrar o audio).
+  if(/n[aã]o respondeu/i.test(motivo)){
+    const motivoRes=`Vendedor (${G.user?.n||lead.captador||'-'}) marcou "Não respondeu"${obs?': '+obs:''} — enviado para o Resgate (áudio da Aline)`;
+    lead.st='resgate';lead.resgatado=true;lead.nuncaRespondeu=true;lead.resgateMotivo=motivoRes;
+    const camposRes={st:'resgate',resgatado:true,nuncaRespondeu:true,resgateMotivo:motivoRes};
+    fecharTimersAbertosMk(lead,camposRes);
+    await salvarCamposMk(id,camposRes);
+    await regHistMk(lead,'🔄 Movido para Resgate',motivoRes,G.user?.n||'','purple');
+    fecharModal('ov-perda');toast('Não respondeu → lead foi para o Resgate');if(G.mk.detailId===id)abrirDetailLead(id);renderMarketing();
+    return;
+  }
   lead.st='perdido';lead.motivoPerda=motivo;
   const camposPerda={st:'perdido',motivoPerda:motivo};
   if(!lead.perdido_at){lead.perdido_at=new Date().toISOString();camposPerda.perdido_at=lead.perdido_at;}
