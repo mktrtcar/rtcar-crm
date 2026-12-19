@@ -1559,7 +1559,20 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
     } else {
       const ad = dadosDoAnuncio(msg);
       const urlAd = String((ad && (ad.sourceUrl || ad.mediaUrl)) || '');
-      const origem = ad ? (/instagram/i.test(urlAd) ? 'Instagram' : 'Facebook') : (/vi no site|google/i.test(texto) ? 'Google + Site' : 'Telefone'); // mensagem pronta do botao do site ou do anuncio do Google ("Vi no Google...", 30/11/2026)
+      // 19/12/2026 (Aline): cliente que manda o link/mensagem pronta de um portal (OLX, Mercado Livre...)
+      // direto no WhatsApp da Eva conta como esse canal, nao como "Telefone".
+      const portalTexto = (t) => {
+        const s = String(t || '');
+        if (/olx\.com|na olx|da olx|\bolx\b/i.test(s)) return 'OLX';
+        if (/mercadoli[vb]re|mercadolivre|\bmlb-?\d|mercado livre/i.test(s)) return 'Mercado Livre';
+        if (/webmotors/i.test(s)) return 'WebMotors';
+        if (/napista|na pista/i.test(s)) return 'Na Pista';
+        if (/icarros/i.test(s)) return 'iCarros';
+        if (/mobiauto/i.test(s)) return 'Mobiauto';
+        if (/litoral ?car/i.test(s)) return 'Litoral Car';
+        return '';
+      };
+      const origem = ad ? (/instagram/i.test(urlAd) ? 'Instagram' : 'Facebook') : (portalTexto(texto) || (/vi no site|google/i.test(texto) ? 'Google + Site' : 'Telefone')); // mensagem pronta do botao do site ou do anuncio do Google ("Vi no Google...", 30/11/2026)
       const tituloAd = ad ? [ad.title, ad.body].filter(Boolean).join(' — ') : '';
       const veiculoAd = (tituloAd && buscarVeiculoNoTexto(tituloAd)) || (texto && buscarVeiculoNoTexto(texto)) || null;
       // 31/10/2026 (pedido da Aline): anuncio de COMPRA ("vendemos seu carro")
