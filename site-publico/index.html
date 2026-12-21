@@ -82,6 +82,26 @@ nav a.navlink.destaque:hover{background:var(--redl);color:#fff}
   .topo-depo{max-width:420px;width:100%;margin:0 auto}
   .topo-depo-tit{font-size:21px}
 }
+/* CELULAR (21/12/2026, pedido da Aline): depoimento compacto (estrelas + 2 linhas
+   + "Ler mais"); toque no card abre o texto inteiro. Assim as marcas e os carros
+   aparecem logo na primeira tela. Computador continua igual. */
+.depo-mais{display:none}
+@media (max-width:700px){
+  .topo{gap:14px}
+  .topo-depo{gap:8px}
+  .topo-depo-tit{font-size:17px}
+  .depo-slide .depo-card{padding:12px 14px;cursor:pointer}
+  .depo-slide .depo-card .estrelas{font-size:11px;margin-bottom:4px}
+  .depo-slide .depo-card p{-webkit-line-clamp:2;font-size:12.5px;line-height:1.5}
+  .depo-slide .depo-card .autor{margin-top:6px;font-size:11.5px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .depo-mais{display:inline;font-weight:700;color:var(--red2);font-size:11.5px;white-space:nowrap}
+  .depo-slide .depo-card.aberto p{-webkit-line-clamp:unset;display:block}
+  .depo-slide .depo-card.aberto .depo-mais::after{content:' ▴'}
+  .depo-slide .depo-card:not(.aberto) .depo-mais::after{content:' ▾'}
+  .depo-slide img{max-height:110px;object-fit:cover;object-position:top}
+  .depo-nav{gap:8px}
+  .depo-seta{width:24px;height:24px;font-size:13px}
+}
 .hero{position:relative;overflow:hidden;background:var(--dark);color:#fff;border-radius:16px}
 .hero-slides{position:relative;aspect-ratio:2.6/1}
 .hero-slide{position:absolute;inset:0;opacity:0;transition:opacity .6s ease;background-size:cover;background-position:center}
@@ -715,10 +735,10 @@ function instagramHtml(){
 function depoSlidesHtml(){
   const itens = DEPO_CARDS.length
     ? DEPO_CARDS.map(url=>`<img src="${url}" alt="Depoimento de cliente RT Car" loading="lazy">`)
-    : DEPOIMENTOS.map(d=>`<div class="depo-card">
+    : DEPOIMENTOS.map(d=>`<div class="depo-card" onclick="depoAbrir(this)">
         <div class="estrelas">${'★'.repeat(d.estrelas||5)}${'☆'.repeat(5-(d.estrelas||5))}</div>
         <p>“${d.texto}”</p>
-        <div class="autor">${d.autor}</div>
+        <div class="autor"><span>${d.autor}</span><span class="depo-mais">Ler mais</span></div>
       </div>`);
   return itens;
 }
@@ -737,6 +757,11 @@ function topoHtml(){
     </div>
     ${heroHtml()}
   </div>`;
+}
+function depoAbrir(el){
+  if(!window.matchMedia('(max-width:700px)').matches) return;
+  el.classList.toggle('aberto');
+  const m = el.querySelector('.depo-mais'); if(m) m.textContent = el.classList.contains('aberto') ? 'Ler menos' : 'Ler mais';
 }
 function depoIrPara(i){
   depoIndex = i;
