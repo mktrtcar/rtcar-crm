@@ -420,3 +420,6 @@ exports.napistaPrecoAuto=onSchedule({region:'southamerica-east1',schedule:'every
   const NL=String.fromCharCode(10);
   await db.collection('mensagens_avulsas').add({destino:'Aline',texto:'💲 Preços atualizados automaticamente em Na Pista:'+NL+feitos.join(NL),enviadaEm:'',criadaEm:new Date().toISOString(),origem:'napistaPrecoAuto'});
 });
+
+// 21/12/2026: usado pela rotina despublicar-vendidos.js (tirar carro vendido da Na Pista)
+Object.defineProperty(exports,'_interno',{enumerable:false,value:{chamar,sellerIdAtual}});

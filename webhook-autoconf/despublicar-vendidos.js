@@ -54,6 +54,11 @@ async function verificar(executar){
   // OLX (so' os nossos: olx_anuncios)
   (await db.collection('olx_anuncios').get()).docs.forEach(d=>{const x=d.data();
     if(!/removido/.test(String(x.status||''))&&!x.zeroKmSiteId&&saiu(chave(x.placa||d.id)))acoes.push({portal:'OLX',ref:d.ref,placa:d.id,k:chave(x.placa||d.id),id:d.id});});
+  // 21/12/2026 (XC60 QZP6C24 vendida e ainda no ar): Webmotors e Na Pista tambem (so' os nossos)
+  (await db.collection('webmotors_anuncios').get()).docs.forEach(d=>{const x=d.data();
+    if(x.codigo&&x.status==='enviado'&&saiu(chave(x.placa||d.id)))acoes.push({portal:'Webmotors',ref:d.ref,placa:d.id,k:chave(x.placa||d.id),codigo:String(x.codigo)});});
+  (await db.collection('napista_anuncios').get()).docs.forEach(d=>{const x=d.data();
+    if(x.offerId&&x.status==='publicado'&&!x.zeroKmSiteId&&saiu(chave(x.placa||d.id)))acoes.push({portal:'Na Pista',ref:d.ref,placa:d.id,k:chave(x.placa||d.id),offerId:x.offerId});});
 
   if(!executar)return acoes.map(a=>({portal:a.portal,placa:a.placa,status:st[a.k].status,carro:st[a.k].nome}));
 
@@ -88,6 +93,18 @@ async function verificar(executar){
         const r=await olx.olxPost('/autoupload/import',{access_token:olxTk,ad_list:[{id:a.id,operation:'delete'}]},'PUT');
         if(!(r.body&&r.body.statusCode===0))throw new Error('OLX recusou: '+((r.body&&r.body.statusMessage)||r.status));
         await a.ref.set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:'despublicarVendidos'},{merge:true});
+      }else if(a.portal==='Webmotors'){
+        const wm=require('./webmotors')._interno;
+        // motivo tem que ser codigo numerico "1" (texto volta 43|58 e o anuncio fica no ar)
+        const xml=await wm.chamarWM('ExcluirCarro',`<pCodigoAnuncio>${wm.xmlEsc(a.codigo)}</pCodigoAnuncio><pMotivoExclusao>1</pMotivoExclusao>`);
+        const r=wm.anuncioDeXml(xml);
+        if(r.retorno&&r.retorno!=='500')throw new Error('Webmotors recusou (retorno '+r.retorno+')');
+        await a.ref.set({status:'removido',removidoEm:new Date().toISOString(),removidoPor:'despublicarVendidos',retornoExclusao:r.retorno||''},{merge:true});
+      }else if(a.portal==='Na Pista'){
+        const np=require('./napista')._interno;
+        const sellerId=await np.sellerIdAtual();
+        await np.chamar('PUT',`/seller/${sellerId}/offer/${a.offerId}/SOLD`);
+        await a.ref.set({status:'vendido',removidoEm:new Date().toISOString(),removidoPor:'despublicarVendidos'},{merge:true});
       }
       feitos.push(info);
     }catch(e){console.error('despublicarVendidos',a.portal,a.placa,e);falhas.push({...info,erro:String(e.message||e)});}
@@ -103,7 +120,11 @@ async function verificar(executar){
   return {feitos,falhas,pendentes:Math.max(0,acoes.length-MAX_POR_RODADA)};
 }
 
-exports.despublicarVendidos=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:300},async()=>{
+// 21/12/2026: segredos da Webmotors (senha do estoque) e da Na Pista (client_id p/ renovar o token)
+const {defineSecret}=require('firebase-functions/params');
+const WM_SENHA_DV=defineSecret('WEBMOTORS_ESTOQUE_SENHA');
+const NP_CLIENT_DV=defineSecret('NAPISTA_CLIENT_ID');
+exports.despublicarVendidos=onSchedule({region:'southamerica-east1',schedule:'every 30 minutes',timeZone:'America/Sao_Paulo',timeoutSeconds:300,secrets:[WM_SENHA_DV,NP_CLIENT_DV]},async()=>{
   const r=await verificar(true);
   console.log('despublicarVendidos',JSON.stringify(r));
 });
