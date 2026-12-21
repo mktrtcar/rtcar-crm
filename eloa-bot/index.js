@@ -711,9 +711,51 @@ function processarMensagemSequencial(leadId, tarefa) {
   return atual;
 }
 
+/* 21/12/2026 (Aline): canal de aquisicao a partir de texto livre do cliente
+   ("vi no insta", "pelo google", "na olx"...). So' devolve canais que ja existem
+   no CRM; o que nao reconhecer fica como esta. */
+function canalDoTexto(t) {
+  const s = String(t || '');
+  if (/instagram|\binsta\b/i.test(s)) return 'Instagram';
+  if (/facebook|\bface\b|\bfb\b/i.test(s)) return 'Facebook';
+  if (/olx\.com|\bolx\b/i.test(s)) return 'OLX';
+  if (/mercado ?livre|\bmlb-?\d/i.test(s)) return 'Mercado Livre';
+  if (/webmotors/i.test(s)) return 'WebMotors';
+  if (/na ?pista/i.test(s)) return 'Na Pista';
+  if (/icarros/i.test(s)) return 'iCarros';
+  if (/mobiauto/i.test(s)) return 'Mobiauto';
+  if (/litoral ?car/i.test(s)) return 'Litoral Car';
+  if (/google|\bsite\b|internet/i.test(s)) return 'Google + Site';
+  if (/indica[cç][aã]o|indicou|amig[oa]|conhecid[oa]/i.test(s)) return 'Indicação';
+  if (/passei (a[ií] )?na frente|passando na frente|vi a loja/i.test(s)) return 'Passante';
+  return '';
+}
+
+/* 21/12/2026 (Aline): o lead que chamou direto ja foi pro vendedor, mas a Eva
+   perguntou o carro e onde viu a RT Car. Quando o cliente responde, grava no
+   lead (so' se o canal ainda for "Telefone" / o carro estiver vazio) e avisa o
+   vendedor com a resposta. Nao responde nada ao cliente — o vendedor segue. */
+async function preencherCanalECarro(lead, mensagemCliente) {
+  if (!lead.contatoEntrante) return;
+  const upd = {};
+  if (lead.origem === 'Telefone') { const c = canalDoTexto(mensagemCliente); if (c) upd.origem = c; }
+  if (!lead.veiculo) { const v = buscarVeiculoNoTexto(mensagemCliente); if (v?.m) upd.veiculo = [v.b, v.m].filter(Boolean).join(' '); }
+  if (!Object.keys(upd).length) return;
+  const partes = [upd.origem ? `canal ${upd.origem}` : '', upd.veiculo ? `carro ${upd.veiculo}` : ''].filter(Boolean).join(' e ');
+  upd.historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'gold', acao: '📝 Eva anotou ' + partes, obs: `Cliente: "${String(mensagemCliente).slice(0, 300)}"`, by: 'Eva' }];
+  await fbUpdate('leads', lead.id, upd);
+  leadsCache.dados = null;
+  console.log(`📝 ${lead.id}: ${partes} (resposta do cliente).`);
+  const jv = lead.captador && WHATSAPP_VENDEDORES[lead.captador];
+  if (jv && sock) {
+    try { await sock.sendMessage(jv, { text: `📝 ${lead.clienteNome || lead.id} (${lead.id}) respondeu à Eva: "${String(mensagemCliente).slice(0, 300)}"${upd.veiculo ? `\nCarro: ${upd.veiculo}` : ''}${upd.origem ? `\nViu a RT Car em: ${upd.origem}` : ''}` }); } catch (e) { console.error(`Aviso ao vendedor (${lead.id}):`, e.message); }
+  }
+}
+
 async function responderComIA(jid, leadId, mensagemCliente, meuTurno) {
   const leads = await fbList('leads');
   const lead = leads.find((l) => l.id === leadId);
+  if (lead && lead.st === 'atendimento') { await preencherCanalECarro(lead, mensagemCliente); return; }
   if (!lead || lead.st !== 'ia') return; // já não está mais em I.A. (evita reprocessar)
 
   const aindaValido = () => turnoPorLead.get(leadId) === meuTurno;
@@ -773,12 +815,24 @@ async function responderComIA(jid, leadId, mensagemCliente, meuTurno) {
       : vaiMandarFoto
         ? [`Certo${primeiroNome ? ', ' + primeiroNome : ''}! Vou te mandar as fotos agora e já te conectar com um consultor da nossa equipe, que te passa todos os detalhes 😊`]
         : [`Entendi${primeiroNome ? ', ' + primeiroNome : ''}! Vou te conectar agora com um consultor da nossa equipe, que já te passa todos os detalhes 😊`];
+    // 21/12/2026 (Aline): cliente que chamou direto e nao disse o carro e/ou de onde
+    // veio ganha UMA pergunta no fim (sem atrasar o vendedor: o encaminhamento
+    // continua imediato). A resposta e' gravada no lead por preencherCanalECarro.
+    const perguntaFaltando = (() => {
+      if (!lead.contatoEntrante || conversa.length || ehPerdido || protegidoSimulacao) return '';
+      const semCanal = !lead.origem || lead.origem === 'Telefone';
+      const semCarro = !lead.veiculo && !dadosVeiculo?.m;
+      if (semCanal && semCarro) return 'Pra o consultor já chegar sabendo: qual carro te interessou e onde você viu a RT Car (Instagram, Google, algum site, indicação…)?';
+      if (semCarro) return 'Pra o consultor já chegar sabendo: qual carro te interessou?';
+      if (semCanal) return 'Ah, e só pra eu anotar: onde você viu a RT Car (Instagram, Google, algum site, indicação…)?';
+      return '';
+    })();
     // Cliente que chamou primeiro (anúncio/WhatsApp direto) nunca recebeu a saudação da Eva - começa com um olá.
-    const mensagens = lead.contatoEntrante && !conversa.length
+    const mensagens = (lead.contatoEntrante && !conversa.length
       ? [madrugada
         ? `Olá${primeiroNome ? ', ' + primeiroNome : ''}! 😊 Aqui é a Eva, assistente virtual da RT Car. Estou respondendo agora porque você chamou — obrigada pelo contato!`
         : `Olá${primeiroNome ? ', ' + primeiroNome : ''}! 😊 Aqui é a Eva, da RT Car. Obrigada pelo contato!`, ...mensagensBase]
-      : mensagensBase;
+      : mensagensBase).concat(perguntaFaltando ? [perguntaFaltando] : []);
 
     let completou;
     let fotosEnviadas = false;
