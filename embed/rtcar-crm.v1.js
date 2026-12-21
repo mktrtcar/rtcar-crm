@@ -3504,7 +3504,12 @@ function olxMelhor(lista,...textos){
   const nb=x=>String(x||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Z0-9 .]/g,' ').replace(/\s+/g,' ').trim();
   for(const t of textos){const a=nb(t);if(!a)continue;
     const ex=lista.find(x=>nb(x.nome)===a);if(ex)return ex.id;
-    const pc=lista.find(x=>a.startsWith(nb(x.nome)+' ')||nb(x.nome).startsWith(a+' '));if(pc)return pc.id;}
+    // 21/12/2026 (Song Pro publicado como Song Plus): so' sugere pelo comeco do nome se houver
+    // UM candidato; "SONG" casava com SONG PLUS, SONG PLUS PREMIUM e SONG PRO e pegava o primeiro.
+    const pcs=lista.filter(x=>a.startsWith(nb(x.nome)+' ')||nb(x.nome).startsWith(a+' '));
+    const maisLongo=pcs.filter(x=>a.startsWith(nb(x.nome)+' ')).sort((p,q)=>nb(q.nome).length-nb(p.nome).length)[0];
+    if(maisLongo)return maisLongo.id;
+    if(pcs.length===1)return pcs[0].id;}
   // versao: a que tiver mais palavras em comum
   const alvo=nb(textos.filter(Boolean).join(' ')).split(' ').filter(Boolean);if(!alvo.length)return'';
   let best='',bn=0;lista.forEach(x=>{const n=nb(x.nome).split(' ').filter(w=>alvo.includes(w)).length;if(n>bn&&n>=2){bn=n;best=x.id;}});return best;
@@ -3642,7 +3647,7 @@ function wmEscolherDados(v){
     const carregarModelos=async(sugerir)=>{
       const sel=$('wme-modelo');if(!$('wme-marca').value){sel.innerHTML='<option value="">(escolha a marca)</option>';return carregarVersoes(false);}
       sel.innerHTML='<option value="">carregando...</option>';
-      try{const ms=await wmCatalogoLista($('wme-marca').value);sel.innerHTML=opts(ms,sugerir?olxMelhor(ms,v.modelo,String(v.modelo||'').split(/\s+/)[0]):'');}
+      try{const ms=await wmCatalogoLista($('wme-marca').value);sel.innerHTML=opts(ms,sugerir?olxMelhor(ms,[v.modelo,String(v.versao||'').split(/\s+/)[0]].filter(Boolean).join(' '),v.modelo,String(v.modelo||'').split(/\s+/)[0]):'');}
       catch(e){sel.innerHTML='<option value="">não carregou - tente de novo</option>';}
       await carregarVersoes(sugerir);
     };
