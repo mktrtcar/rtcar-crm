@@ -1451,6 +1451,18 @@ function mkLeadsFiltrados(){
   return ls;
 }
 
+// 23/12/2026 (Aline): tipo de cada termo de venda (Final / Repasse / Sem garantia) por lead,
+// lido do mesmo documento que o Dashboard de Vendas usa (rtcar/termos, lista T). So' leitura.
+let _termosVendaUnsub=null;
+function assinarTermosVenda(){
+  if(_termosVendaUnsub||typeof fbOk!=='function'||!fbOk())return;
+  _termosVendaUnsub=db.collection('rtcar').doc('termos').onSnapshot(s=>{
+    const d=s.data()||{};let T=d.T;if(typeof T==='string'){try{T=JSON.parse(T)}catch(e){T=[]}}
+    const m={};(Array.isArray(T)?T:[]).forEach(t=>{if(t&&t.crmLeadId)m[String(t.crmLeadId)]=t.tp||'VENDA FINAL'});
+    G.termosVendaTp=m;
+    if(G.modulo==='marketing'&&!algumaJanelaAberta())renderPreservandoScroll(renderMarketing);
+  },e=>{console.warn('Termos de venda indisponiveis para a coluna Venda:',e&&e.message);});
+}
 function renderKanbanMk(cnt){
   const scrollAnterior=G.mk._scrollAnterior||{};
   const wrap=document.createElement('div');wrap.className='kanban-wrap';
@@ -1473,12 +1485,29 @@ function renderKanbanMk(cnt){
     if(col.id==='agendamento')leads.sort((x,y)=>(x.agendamentoData||'9999').localeCompare(y.agendamentoData||'9999')||chaveChegadaLead(x).localeCompare(chaveChegadaLead(y))||numLead(x)-numLead(y));
     const div=document.createElement('div');div.className='kb-col';
     const head=document.createElement('div');head.className='kb-col-head';
-    // 23/12/2026 (Aline): na coluna Venda o numero de cima conta so' VENDAS FINAIS do periodo filtrado (sem repasse);
-    // linha de baixo: vendas por vendedor. Compras, consignados e repasses ficam na coluna mas nao contam aqui.
+    // 23/12/2026 (Aline): coluna Venda segue o TIPO DO TERMO (igual ao Dashboard de Vendas do sistema):
+    // numero de cima = so' VENDA FINAL do periodo; linha 1 = venda final por vendedor;
+    // linha 2 = repasse, sem garantia e total (bate com "Todas" do dashboard); vendido sem termo nao conta ate salvar o termo.
+    // Compras e consignados ficam na coluna mas nao entram em nenhum numero.
     let cntCol=leads.length,descCol=col.desc;
-    if(col.id==='vendido'){const nT=t=>leads.filter(x=>tipoNegociacaoAtual(x)===t).length;const vf=leads.filter(x=>tipoNegociacaoAtual(x)==='venda'&&x.origem!=='Repasse');cntCol=vf.length;const pv={};vf.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});descCol=Object.entries(pv).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([k,n])=>k+' '+n).join(' · ')||'Nenhuma venda no período';}
+    if(col.id==='vendido'){
+      const vendas=leads.filter(x=>tipoNegociacaoAtual(x)==='venda');
+      const mapa=G.termosVendaTp;
+      if(mapa){
+        const fin=[],rep=[],sg=[],sem=[];
+        vendas.forEach(x=>{const tp=mapa[x.id];if(!tp)sem.push(x);else if(tp==='VENDA REPASSE')rep.push(x);else if(tp==='VENDA SEM GARANTIA')sg.push(x);else fin.push(x);});
+        cntCol=fin.length;const pv={};fin.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});
+        const l1=Object.entries(pv).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([k,n])=>k+' '+n).join(' · ')||'Nenhuma venda final no período';
+        const l2='Repasse '+rep.length+' · Sem garantia '+sg.length+' · Total '+(fin.length+rep.length+sg.length);
+        descCol=l1+'\n'+l2;
+      }else{
+        const vf=vendas.filter(x=>x.origem!=='Repasse');cntCol=vf.length;const pv={};vf.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});
+        descCol=Object.entries(pv).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([k,n])=>k+' '+n).join(' · ')||'Nenhuma venda no período';
+        assinarTermosVenda();
+      }
+    }
     head.innerHTML=`<span style="font-size:16px">${col.emoji}</span><span class="col-lbl" style="color:${col.cor}">${col.label}</span><span class="col-cnt" style="background:${col.bg};color:${col.cor}">${cntCol}</span>`;
-    const desc=document.createElement('div');desc.className='kb-col-desc';desc.style.borderBottomColor=col.cor;desc.textContent=descCol;
+    const desc=document.createElement('div');desc.className='kb-col-desc';desc.style.borderBottomColor=col.cor;if(col.id==='vendido')desc.style.whiteSpace='pre-line';desc.textContent=descCol;
     const body=document.createElement('div');body.className='kb-col-body';body.dataset.col=col.id;
     body.addEventListener('dragover',e=>{e.preventDefault();body.classList.add('drag-over')});
     body.addEventListener('dragleave',()=>body.classList.remove('drag-over'));
