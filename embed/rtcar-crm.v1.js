@@ -1019,9 +1019,9 @@ function renderKanbanMk(cnt){
     const div=document.createElement('div');div.className='kb-col';
     const head=document.createElement('div');head.className='kb-col-head';
     // 23/12/2026 (Aline): na coluna Venda o numero de cima conta so' VENDAS FINAIS do periodo filtrado (sem repasse);
-    // compras (Milena) e consignados continuam na coluna e aparecem na linha de baixo.
+    // linha de baixo: vendas por vendedor. Compras, consignados e repasses ficam na coluna mas nao contam aqui.
     let cntCol=leads.length,descCol=col.desc;
-    if(col.id==='vendido'){const nT=t=>leads.filter(x=>tipoNegociacaoAtual(x)===t).length;const nr=leads.filter(x=>tipoNegociacaoAtual(x)==='venda'&&x.origem==='Repasse').length;const nv=nT('venda')-nr,nc=nT('compra'),ng=nT('consignacao');cntCol=nv;descCol=`${nv} ${nv===1?'venda':'vendas'} · ${nr} ${nr===1?'repasse':'repasses'} · ${nc} ${nc===1?'compra':'compras'} · ${ng} ${ng===1?'consignado':'consignados'}`;}
+    if(col.id==='vendido'){const nT=t=>leads.filter(x=>tipoNegociacaoAtual(x)===t).length;const vf=leads.filter(x=>tipoNegociacaoAtual(x)==='venda'&&x.origem!=='Repasse');cntCol=vf.length;const pv={};vf.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});descCol=Object.entries(pv).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([k,n])=>k+' '+n).join(' · ')||'Nenhuma venda no período';}
     head.innerHTML=`<span style="font-size:16px">${col.emoji}</span><span class="col-lbl" style="color:${col.cor}">${col.label}</span><span class="col-cnt" style="background:${col.bg};color:${col.cor}">${cntCol}</span>`;
     const desc=document.createElement('div');desc.className='kb-col-desc';desc.style.borderBottomColor=col.cor;desc.textContent=descCol;
     const body=document.createElement('div');body.className='kb-col-body';body.dataset.col=col.id;
