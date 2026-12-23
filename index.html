@@ -1506,7 +1506,7 @@ function renderKanbanMk(cnt){
     const div=document.createElement('div');div.className='kb-col';
     const head=document.createElement('div');head.className='kb-col-head';
     // 23/12/2026 (Aline): coluna Venda segue o TIPO DO TERMO (igual ao Dashboard de Vendas do sistema):
-    // numero de cima = so' VENDA FINAL do periodo; linha 1 = venda final por vendedor;
+    // numero de cima = VENDA FINAL + SEM GARANTIA do periodo (sem garantia conta como venda do vendedor; so' repasse nao conta); linha 1 = por vendedor;
     // linha 2 = repasse, sem garantia e total (bate com "Todas" do dashboard); vendido sem termo nao conta ate salvar o termo.
     // Compras e consignados ficam na coluna mas nao entram em nenhum numero.
     let cntCol=leads.length,descCol=col.desc;
@@ -1515,10 +1515,10 @@ function renderKanbanMk(cnt){
       const mapa=G.termosVendaTp;
       if(mapa){
         const fin=[],rep=[],sg=[],sem=[];
-        vendas.forEach(x=>{const tp=mapa[x.id];if(!tp)sem.push(x);else if(tp==='VENDA REPASSE')rep.push(x);else if(tp==='VENDA SEM GARANTIA')sg.push(x);else fin.push(x);});
+        vendas.forEach(x=>{const tp=mapa[x.id];if(!tp)sem.push(x);else if(tp==='VENDA REPASSE')rep.push(x);else{if(tp==='VENDA SEM GARANTIA')sg.push(x);fin.push(x);}});
         cntCol=fin.length;const pv={};fin.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});
         const l1=Object.entries(pv).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([k,n])=>k+' '+n).join(' · ')||'Nenhuma venda final no período';
-        const l2='Repasse '+rep.length+' · Sem garantia '+sg.length+' · Total '+(fin.length+rep.length+sg.length);
+        const l2='Repasse '+rep.length+' · Total '+(fin.length+rep.length);
         descCol=l1+'\n'+l2;
       }else{
         const vf=vendas.filter(x=>x.origem!=='Repasse');cntCol=vf.length;const pv={};vf.forEach(x=>{const k=x.captador||'Sem vendedor';pv[k]=(pv[k]||0)+1});
