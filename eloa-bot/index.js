@@ -1658,7 +1658,7 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
         const id = `LEAD-${String(seq).padStart(3, '0')}`;
         return { id, dados: {
           id, dt: hoje(), dtISO: agora.toISOString().slice(0, 10), _criadoEm: agora.toISOString(),
-          st: ehCompra ? 'atendimento' : 'ia', by: '', captador: ehCompra ? 'Milena' : '', uid: '', origem: ehCompra ? 'Compra' : origem,
+          st: ehCompra ? 'atendimento' : 'ia', by: '', captador: ehCompra ? 'Milena' : '', uid: '', origem: ehCompra ? 'Compra' : origem, ...(ehCompra && ad ? { origemCanal: 'Marketing Compra' } : {}), // 23/12/2026 (Aline): anuncio de compra = canal Marketing Compra (antes ficava em branco)
           clienteNome: (msg.pushName || '').trim(), clienteTel: formatarTelBR(digitos), clienteTelNorm: chave, clienteEmail: '',
           // 23/12/2026 (Aline): lead de COMPRA so' leva carro se o CLIENTE citar (nunca o texto do anuncio)
           // e o canal (Facebook/Instagram) vai no inicio da obs, porque a origem fica "Compra".
