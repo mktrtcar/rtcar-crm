@@ -281,9 +281,12 @@ function buscarVeiculoNoTexto(texto) {
   // Cliente pode citar só a primeira palavra do modelo, sem a variante/trim (ex: "golf" em vez de
   // "Golf GTi", ou "ora"/"208" em vez de "Ora 03 Skin"/"208 Griffe") — sem isso, uma menção real e
   // específica ao veículo não era reconhecida. Mínimo de 3 (não 4) pra cobrir esses dois casos reais.
+  // 23/12/2026 (Aline): a 1a palavra so' vale como PALAVRA INTEIRA — antes "golpe" (anuncio
+  // de compra: "sem risco de golpe") virava o "Gol" do estoque em todo lead da Milena.
+  const palavras = new Set(normalizarTxt(texto).split(' '));
   ESTOQUE_RTCAR.forEach((item) => {
     const primeira = normalizarTxt(item.m).split(' ')[0];
-    if (primeira.length >= 3 && alvo.includes(primeira) && primeira.length > melhorLen) { melhor = item; melhorLen = primeira.length; }
+    if (primeira.length >= 3 && palavras.has(primeira) && primeira.length > melhorLen) { melhor = item; melhorLen = primeira.length; }
   });
   return melhor;
 }
@@ -739,7 +742,7 @@ async function preencherCanalECarro(lead, mensagemCliente) {
   if (!lead.contatoEntrante) return;
   const upd = {};
   if (lead.origem === 'Telefone') { const c = canalDoTexto(mensagemCliente); if (c) upd.origem = c; }
-  if (!lead.veiculo) { const v = buscarVeiculoNoTexto(mensagemCliente); if (v?.m) upd.veiculo = [v.b, v.m].filter(Boolean).join(' '); }
+  if (!lead.veiculo && lead.origem !== 'Compra') { const v = buscarVeiculoNoTexto(mensagemCliente); if (v?.m) upd.veiculo = [v.b, v.m].filter(Boolean).join(' '); }
   if (!Object.keys(upd).length) return;
   const partes = [upd.origem ? `canal ${upd.origem}` : '', upd.veiculo ? `carro ${upd.veiculo}` : ''].filter(Boolean).join(' e ');
   upd.historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'gold', acao: '📝 Eva anotou ' + partes, obs: `Cliente: "${String(mensagemCliente).slice(0, 300)}"`, by: 'Eva' }];
@@ -1642,8 +1645,10 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
           id, dt: hoje(), dtISO: agora.toISOString().slice(0, 10), _criadoEm: agora.toISOString(),
           st: ehCompra ? 'atendimento' : 'ia', by: '', captador: ehCompra ? 'Milena' : '', uid: '', origem: ehCompra ? 'Compra' : origem,
           clienteNome: (msg.pushName || '').trim(), clienteTel: formatarTelBR(digitos), clienteTelNorm: chave, clienteEmail: '',
-          veiculo: veiculoAd ? [veiculoAd.b, veiculoAd.m].filter(Boolean).join(' ') : '',
-          valor: '', obs: ad ? `Veio do anúncio: ${tituloAd || urlAd}${urlAd ? ' (' + urlAd + ')' : ''}` : 'Cliente chamou direto no WhatsApp da Eva.',
+          // 23/12/2026 (Aline): lead de COMPRA nao tem carro de interesse (o cliente quer vender o dele)
+          // e o canal (Facebook/Instagram) vai no inicio da obs, porque a origem fica "Compra".
+          veiculo: (!ehCompra && veiculoAd) ? [veiculoAd.b, veiculoAd.m].filter(Boolean).join(' ') : '',
+          valor: '', obs: (ehCompra ? `Canal: ${origem}${ad ? ' (anúncio de compra)' : ''}. ` : '') + (ad ? `Veio do anúncio: ${tituloAd || urlAd}${urlAd ? ' (' + urlAd + ')' : ''}` : 'Cliente chamou direto no WhatsApp da Eva.'),
           convertido: false, dtVenda: '', motivoPerda: '',
           historico: [{ dt: agoraDt(), icone: 'blue', acao: 'Lead criado', obs: `Cliente chamou primeiro no WhatsApp da Eva${ad ? ' (anúncio ' + origem + ')' : ''}${ehCompra ? ' — intenção de venda do veículo, atribuído direto à Milena' : ''}: "${(texto || '(áudio)').slice(0, 300)}"`, by: 'Eva' }],
           pendente_at: '', pendente_end: '', atendimento_at: ehCompra ? agora.toISOString() : '', atendimento_end: '', notificacaoVendedorEm: '',
