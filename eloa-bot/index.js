@@ -290,6 +290,20 @@ function buscarVeiculoNoTexto(texto) {
   });
   return melhor;
 }
+/* 23/12/2026 (Aline): carro que o CLIENTE quer vender (lead de Compra). Primeiro o estoque;
+   se nao achar, uma lista de modelos comuns (o carro do cliente quase nunca esta no nosso
+   estoque). So' palavra inteira, nunca o texto do anuncio. Grava "(carro do cliente)". */
+const MODELOS_COMUNS = [['Chevrolet','Onix'],['Chevrolet','Prisma'],['Chevrolet','Celta'],['Chevrolet','Corsa'],['Chevrolet','Cruze'],['Chevrolet','Tracker'],['Chevrolet','Spin'],['Chevrolet','S10'],['Chevrolet','Montana'],['Chevrolet','Cobalt'],['Chevrolet','Agile'],['Volkswagen','Gol'],['Volkswagen','Voyage'],['Volkswagen','Fox'],['Volkswagen','Polo'],['Volkswagen','Virtus'],['Volkswagen','Saveiro'],['Volkswagen','Up'],['Volkswagen','T-Cross'],['Volkswagen','Nivus'],['Volkswagen','Jetta'],['Volkswagen','Golf'],['Volkswagen','Amarok'],['Volkswagen','Tiguan'],['Fiat','Uno'],['Fiat','Palio'],['Fiat','Siena'],['Fiat','Strada'],['Fiat','Toro'],['Fiat','Mobi'],['Fiat','Argo'],['Fiat','Cronos'],['Fiat','Pulse'],['Fiat','Fastback'],['Fiat','Fiorino'],['Ford','Ka'],['Ford','Fiesta'],['Ford','Focus'],['Ford','EcoSport'],['Ford','Ranger'],['Ford','Territory'],['Ford','Bronco'],['Toyota','Corolla'],['Toyota','Etios'],['Toyota','Yaris'],['Toyota','Hilux'],['Toyota','SW4'],['Toyota','RAV4'],['Honda','Civic'],['Honda','City'],['Honda','Fit'],['Honda','HR-V'],['Honda','WR-V'],['Honda','CR-V'],['Hyundai','HB20'],['Hyundai','HB20S'],['Hyundai','Creta'],['Hyundai','Tucson'],['Hyundai','ix35'],['Renault','Sandero'],['Renault','Logan'],['Renault','Kwid'],['Renault','Duster'],['Renault','Captur'],['Renault','Oroch'],['Nissan','March'],['Nissan','Versa'],['Nissan','Kicks'],['Nissan','Frontier'],['Jeep','Renegade'],['Jeep','Compass'],['Jeep','Commander'],['Peugeot','208'],['Peugeot','2008'],['Peugeot','3008'],['Citroen','C3'],['Citroen','C4'],['Mitsubishi','L200'],['Mitsubishi','Pajero'],['Mitsubishi','ASX'],['Kia','Sportage'],['Kia','Cerato'],['Kia','Picanto'],['BYD','Dolphin'],['BYD','Song'],['GWM','Haval'],['Caoa Chery','Tiggo']];
+function buscarCarroDoCliente(texto) {
+  if (!texto) return null;
+  const e = buscarVeiculoNoTexto(texto);
+  if (e) return e;
+  const palavras = new Set(normalizarTxt(texto).split(' '));
+  let melhor = null;
+  for (const [b, m] of MODELOS_COMUNS) { const k = normalizarTxt(m).replace(/ /g, ''); const k2 = normalizarTxt(m); if ((palavras.has(k) || palavras.has(k2) || (k2.includes(' ') && normalizarTxt(texto).includes(k2))) && (!melhor || m.length > melhor.m.length)) melhor = { b, m }; }
+  return melhor;
+}
+
 /* Acha o veículo do assunto atual olhando a mensagem mais recente primeiro e,
    se ela não citar nenhum (ex: "sim", "manda foto", "me conta mais"), volta
    no histórico até achar a última vez que o cliente citou um veículo — sem
@@ -742,7 +756,7 @@ async function preencherCanalECarro(lead, mensagemCliente) {
   if (!lead.contatoEntrante) return;
   const upd = {};
   if (lead.origem === 'Telefone') { const c = canalDoTexto(mensagemCliente); if (c) upd.origem = c; }
-  if (!lead.veiculo && lead.origem !== 'Compra') { const v = buscarVeiculoNoTexto(mensagemCliente); if (v?.m) upd.veiculo = [v.b, v.m].filter(Boolean).join(' '); }
+  if (!lead.veiculo) { const compra = lead.origem === 'Compra'; const v = compra ? buscarCarroDoCliente(mensagemCliente) : buscarVeiculoNoTexto(mensagemCliente); if (v?.m) upd.veiculo = [v.b, v.m].filter(Boolean).join(' ') + (compra ? ' (carro do cliente)' : ''); }
   if (!Object.keys(upd).length) return;
   const partes = [upd.origem ? `canal ${upd.origem}` : '', upd.veiculo ? `carro ${upd.veiculo}` : ''].filter(Boolean).join(' e ');
   upd.historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'gold', acao: '📝 Eva anotou ' + partes, obs: `Cliente: "${String(mensagemCliente).slice(0, 300)}"`, by: 'Eva' }];
@@ -1637,6 +1651,7 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
       // do Autoconf), sem rodizio. Reconhece pela mensagem pronta do anuncio
       // ("Quero vender meu carro") ou pelo titulo do anuncio.
       const ehCompra = intencaoDeVenda(`${texto} ${tituloAd}`);
+      const veiculoLead = ehCompra ? buscarCarroDoCliente(texto) : veiculoAd;
       const agora = new Date();
       const digitos = jidTel.split('@')[0];
       const novoId = await criarComSequencia('leads_config', 'mk', 'leadSeq', 'leads', (seq) => {
@@ -1645,9 +1660,9 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
           id, dt: hoje(), dtISO: agora.toISOString().slice(0, 10), _criadoEm: agora.toISOString(),
           st: ehCompra ? 'atendimento' : 'ia', by: '', captador: ehCompra ? 'Milena' : '', uid: '', origem: ehCompra ? 'Compra' : origem,
           clienteNome: (msg.pushName || '').trim(), clienteTel: formatarTelBR(digitos), clienteTelNorm: chave, clienteEmail: '',
-          // 23/12/2026 (Aline): lead de COMPRA nao tem carro de interesse (o cliente quer vender o dele)
+          // 23/12/2026 (Aline): lead de COMPRA so' leva carro se o CLIENTE citar (nunca o texto do anuncio)
           // e o canal (Facebook/Instagram) vai no inicio da obs, porque a origem fica "Compra".
-          veiculo: (!ehCompra && veiculoAd) ? [veiculoAd.b, veiculoAd.m].filter(Boolean).join(' ') : '',
+          veiculo: veiculoLead ? [veiculoLead.b, veiculoLead.m].filter(Boolean).join(' ') + (ehCompra ? ' (carro do cliente)' : '') : '',
           valor: '', obs: (ehCompra ? `Canal: ${origem}${ad ? ' (anúncio de compra)' : ''}. ` : '') + (ad ? `Veio do anúncio: ${tituloAd || urlAd}${urlAd ? ' (' + urlAd + ')' : ''}` : 'Cliente chamou direto no WhatsApp da Eva.'),
           convertido: false, dtVenda: '', motivoPerda: '',
           historico: [{ dt: agoraDt(), icone: 'blue', acao: 'Lead criado', obs: `Cliente chamou primeiro no WhatsApp da Eva${ad ? ' (anúncio ' + origem + ')' : ''}${ehCompra ? ' — intenção de venda do veículo, atribuído direto à Milena' : ''}: "${(texto || '(áudio)').slice(0, 300)}"`, by: 'Eva' }],
