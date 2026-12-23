@@ -1219,7 +1219,11 @@ async function getLeadsParaResgatarSemResposta() {
     if (l.st !== 'ia' || !l.clienteTel || l.origem === 'Teste') return false;
     if (!l.eloaEnviadoEm || l.eloaEnviadoEm === 'NUMERO_INVALIDO' || l.eloaEnviadoEm === 'NUMERO_INVALIDO_CONFIRMADO') return false;
     const conversa = l.conversaEloa || [];
-    if (!conversa.length || conversa[conversa.length - 1].role !== 'model') return false;
+    // 23/12/2026 (Aline, LEAD-2137): cliente mandou texto + audio seguidos, a resposta do texto foi
+    // cancelada pela msg nova e o audio nao foi entendido -> a Eva nunca respondeu e o lead ficou
+    // 3 dias parado na I.A. (conversa vazia nao entrava aqui). Agora conversa VAZIA tambem vai pro
+    // vendedor depois do prazo; so' fica de fora quem esta no meio de uma conversa com a Eva.
+    if (conversa.length && conversa[conversa.length - 1].role !== 'model') return false;
     // 08/12/2026 (Aline): 2h sem resposta desde a ultima mensagem da Eva, com
     // a loja aberta -> vendedor no MESMO dia (antes: 3 tentativas ao longo de
     // ~8h e vendedor so' no dia seguinte). Lead que chega com a loja fechada
