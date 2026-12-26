@@ -159,6 +159,21 @@ function atribuirVendedorRodizio() {
   return proxima;
 }
 
+/* 26/12/2026 (Aline): lead de carro com vendedor fixo NAO passa pelo rodizio.
+   Mustang Mach 1 (RLO4620) -> sempre Rafael (pedido dele). Olha o carro e a
+   obs do lead (titulo do anuncio Meta/ML, botao do site). Lead de Compra
+   (cliente vendendo o carro dele) continua com a Milena. */
+const VENDEDOR_POR_CARRO = [{ re: /mustang/i, vendedor: 'Rafael' }];
+function vendedorFixoDoLead(lead) {
+  if (!lead || lead.origem === 'Compra') return null;
+  const txt = `${lead.veiculo || ''} ${lead.obs || ''}`;
+  const regra = VENDEDOR_POR_CARRO.find((r) => r.re.test(txt));
+  return regra ? regra.vendedor : null;
+}
+async function vendedorParaLead(lead) {
+  return vendedorFixoDoLead(lead) || atribuirVendedorRodizio();
+}
+
 /* Retomada automática de contato (a pedido do Rubens, 19/08/2026) quando o
    cliente não responde depois da última mensagem da Eva. "horas" é o total
    acumulado desde a última mensagem (não incremental).
@@ -648,7 +663,7 @@ async function encaminharParaConsultor(lead, motivoResumo) {
   if (!lead.captador) {
     // Lead ainda não passou pelo rodízio (cliente "não qualificado" até este
     // momento) — sorteia agora, na hora do encaminhamento de verdade.
-    lead = { ...lead, captador: await atribuirVendedorRodizio() };
+    lead = { ...lead, captador: await vendedorParaLead(lead) };
   }
   const historico = [...(lead.historico || []), { dt: agoraDt(), icone: 'green', acao: '✅ Encaminhado para esteira (Eva)', obs: motivoResumo, by: 'Eva' }];
   await fbUpdate('leads', lead.id, { st: 'atendimento', atendimento_at: new Date().toISOString(), historico, captador: lead.captador });
@@ -1008,7 +1023,7 @@ async function getLeadsCadastroManualParaNotificar() {
 }
 
 async function notificarCadastroManual(lead) {
-  const captador = await atribuirVendedorRodizio();
+  const captador = await vendedorParaLead(lead);
   const numeroVendedorCru = WHATSAPP_VENDEDORES[captador];
   let vendedorJid = null;
   if (numeroVendedorCru) {
@@ -1274,7 +1289,7 @@ async function resgatarLeadSemResposta(lead) {
     console.log(`🔄 ${lead.clienteNome} (${lead.id}) número incorreto/sem WhatsApp — Resgate, sem vendedor.`);
     return;
   }
-  const captador = await atribuirVendedorRodizio();
+  const captador = await vendedorParaLead(lead);
   const agora = new Date().toISOString();
   const qtdMsgsEva = (lead.conversaEloa || []).filter((m) => m.role === 'model').length || 1;
   const motivo = `Cliente não respondeu ${qtdMsgsEva === 1 ? 'à mensagem' : `às ${qtdMsgsEva} mensagens`} da Eva${respondeuAlgo ? ' (chegou a conversar, depois parou)' : ''} — passado pro vendedor ${captador} tentar uma LIGAÇÃO.`;
