@@ -20,7 +20,7 @@ const db = admin.firestore();
    credito acabado), ela avisa o vendedor no ciclo normal; se estiver caido,
    o lead ja' aparece na coluna do vendedor no CRM. */
 const EVA_TOLERANCIA_MIN = 20;
-const RODIZIO = ['Janderson','Maicon','Victor'];
+const RODIZIO = ['Janderson','Maicon','Isadora'];
 
 function agoraBR(){
   const p=Object.fromEntries(new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).formatToParts(new Date()).map(x=>[x.type,x.value]));

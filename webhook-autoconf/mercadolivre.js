@@ -21,7 +21,7 @@ const SIM=require('./simulacao'); // 29/11/2026: simulou financiamento -> vended
    Autoconf. */
 const REDIRECT_URI='https://southamerica-east1-rtcarprograma.cloudfunctions.net/mercadolivreoauth';
 const API='https://api.mercadolibre.com';
-const RODIZIO=['Janderson','Maicon','Victor'];
+const RODIZIO=['Janderson','Maicon','Isadora'];
 const refConfig=()=>db.collection('leads_config').doc('ml_oauth');
 
 function pad3(n){return String(n).padStart(3,'0');}

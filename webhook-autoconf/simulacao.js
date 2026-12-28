@@ -14,7 +14,7 @@ const db = admin.firestore();
    Caso real: Alexandre (LEAD-1622) simulou o Dolphin a meia-noite, a Eva
    respondeu e marcou Perdido; Diego (LEAD-1611) e Rejane (LEAD-1563)
    simularam de novo no ML e ninguem ficou sabendo. */
-const RODIZIO=['Janderson','Maicon','Victor'];
+const RODIZIO=['Janderson','Maicon','Isadora'];
 const RE_SIMULACAO=/simula[çc][aã]o\s+de\s+financiamento|simulou\s+(um\s+)?financiamento|simular\s+(o\s+)?financiamento|simula[çc][aã]o\s+de\s+cr[eé]dito/i;
 const ehSimulacao=t=>RE_SIMULACAO.test(String(t||''));
 

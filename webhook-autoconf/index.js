@@ -157,7 +157,7 @@ exports.autoconfWebhook = onRequest({region:'southamerica-east1'}, async (req,re
     // mesmo doc Firestore (leads_config/rodizio) que o eloa-bot usa,
     // fica sincronizado se precisar reativar de novo no futuro.
     const BYPASS_EVA_TEMPORARIO=false;
-    const RODIZIO_TEMPORARIO=['Janderson','Maicon','Victor'];
+    const RODIZIO_TEMPORARIO=['Janderson','Maicon','Isadora'];
     // 05/10/2026, a pedido da Aline: lead do Mercado Livre nao passa pela
     // Eva - vai direto pra esteira de Atendimento, ja com vendedor sorteado
     // pelo rodizio (mesmo caminho do BYPASS acima). O eloa-bot avisa o
