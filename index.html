@@ -1931,6 +1931,13 @@ const ORIGENS_PULA_IA=['Loja','Carteira','Passante']; // mesma lista do webhook-
 // 28/08/2026, a pedido da Aline: setas pra ver o painel "Hoje" de ate 7
 // dias atras (ontem, anteontem...), sem precisar ir no Funil/Relatorios
 // (que misturam lead recebido com lead so atualizado naquele dia).
+// Dia (no fuso do navegador) em que o lead chegou, pelo _criadoEm (ISO UTC).
+// Lead extra/paralelo (2o carro da mesma negociacao) nao conta como chegada.
+function chegadaLocalISO(l){
+  if(l.leadExtra||l.leadParalelo||!l._criadoEm)return null;
+  const d=new Date(l._criadoEm);if(isNaN(d))return null;
+  return`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
 function statsDoDiaMk(nomes,offset=0){
   const hojeISO=hojeISOlocal(offset);
   const hojeBRstr=hoje(offset);
@@ -1939,7 +1946,17 @@ function statsDoDiaMk(nomes,offset=0){
   const porCanal=lista=>{const m={};lista.forEach(l=>{m[l.origem||'(sem origem)']=(m[l.origem||'(sem origem)']||0)+1;});return Object.entries(m).sort((a,b)=>b[1]-a[1]);};
   const marketingLeads=recebidosHoje.filter(l=>tipoOrigem(l.origem)==='marketing');
   const outrosLeads=recebidosHoje.filter(l=>tipoOrigem(l.origem)!=='marketing');
+  // 29/12/2026, pedido da Aline: o numero grande continua contando so' o que
+  // o vendedor respondeu (regra de 11/09), mas o card mostra tambem quantos
+  // leads CHEGARAM no dia pra ele e quantos ainda estao sem resposta.
+  const chegaramHoje=ls.filter(l=>chegadaLocalISO(l)===hojeISO);
+  const chegMk=chegaramHoje.filter(l=>tipoOrigem(l.origem)==='marketing');
+  const chegOutros=chegaramHoje.filter(l=>tipoOrigem(l.origem)!=='marketing');
   return{
+    chegaramMk:chegMk.length,
+    semRespMk:chegMk.filter(l=>!primeiraRespostaVendedorISO(l)).length,
+    chegaramOutros:chegOutros.length,
+    semRespOutros:chegOutros.filter(l=>!primeiraRespostaVendedorISO(l)).length,
     marketing:marketingLeads.length,
     marketingPorCanal:porCanal(marketingLeads),
     outros:outrosLeads.length,
@@ -1980,6 +1997,10 @@ function abrirDrillMk(tipo,chave,nomesStr,offset){
   if(tipo==='canal'){
     titulo=`Leads — ${chave}`;
     leads=base.filter(l=>primeiraRespostaVendedorISO(l)===hojeISO&&l.origem===chave);
+  }else if(tipo==='chegaram'||tipo==='semResp'){
+    const ehMk=chave==='marketing';
+    titulo=`${tipo==='chegaram'?'Chegaram':'Sem resposta do vendedor'} — Leads · ${ehMk?'Marketing':'Outros'}`;
+    leads=base.filter(l=>chegadaLocalISO(l)===hojeISO&&(tipoOrigem(l.origem)==='marketing')===ehMk&&(tipo==='chegaram'||!primeiraRespostaVendedorISO(l)));
   }else if(tipo==='recebidosHoje'){
     titulo='Leads recebido';
     leads=base.filter(l=>primeiraRespostaVendedorISO(l)===hojeISO);
@@ -2126,6 +2147,11 @@ function renderDashboardHoje(cnt){
   // Caixa de Vendas/Compra do dia, agora com a lista de quem foi (nao so o
   // total) - pra nao ficar sozinha/sem contexto na linha (pedido da Aline,
   // 10/09/2026).
+  // Linha "Chegaram X · Sem resposta Y" embaixo dos cards de Leads (29/12/2026).
+  function linhaChegada(cheg,sem,chave,nomesStr,offset){
+    const lk=(tipo,txt)=>`<span style="cursor:pointer" onclick="abrirDrillMk('${tipo}','${chave}','${nomesStr||''}',${offset})" title="Clique pra ver quem são">${txt}</span>`;
+    return`<div style="margin-top:6px;padding-top:5px;border-top:1px dashed var(--bdr);font-size:11px;color:var(--tx2);text-align:center;line-height:1.5">${lk('chegaram',`📥 Chegaram <strong>${cheg}</strong>`)}${sem?` · ${lk('semResp',`<span style="color:#b8860b">⚠️ <strong>${sem}</strong> sem resposta</span>`)}`:''}</div>`;
+  }
   function boxComQuem(val,titulo,cor,bg,porVendedor,onclick){
     const linhas=porVendedor.length
       ?porVendedor.map(([k,v])=>`<div style="display:flex;justify-content:space-between;font-size:11px;color:var(--tx2)"><span>${k}</span><strong>${v}</strong></div>`).join('')
@@ -2194,11 +2220,13 @@ function renderDashboardHoje(cnt){
           <div style="font-size:26px;font-weight:700;color:var(--blue);text-align:center">${st.marketing}</div>
           <div style="font-size:11px;color:var(--tx3);text-align:center">Leads · Marketing</div>
           ${listaCanais(st.marketingPorCanal,nm,offset)}
+          ${linhaChegada(st.chegaramMk,st.semRespMk,'marketing',nm,offset)}
         </div>
         <div style="background:var(--purplel);border:1px solid var(--bdr);border-radius:var(--r2);padding:10px">
           <div style="font-size:26px;font-weight:700;color:var(--purple);text-align:center">${st.outros}</div>
           <div style="font-size:11px;color:var(--tx3);text-align:center">Leads · Outros</div>
           ${listaCanais(st.outrosPorCanal,nm,offset)}
+          ${linhaChegada(st.chegaramOutros,st.semRespOutros,'outros',nm,offset)}
         </div>
         ${kpiCard(st.visitas,'Visita','var(--gold)','var(--goldl)',`abrirDrillMk('visitas',null,'${nm}',${offset})`)}
         ${!isSeller()?kpiCard(st.visitasCompra,'Visita Compra','var(--gold)','var(--goldl)',`abrirDrillMk('visitasCompra',null,'${nm}',${offset})`):''}
