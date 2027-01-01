@@ -31,7 +31,7 @@ const path = require('path');
 const { default: makeWASocket, useMultiFileAuthState, DisconnectReason, downloadMediaMessage, fetchLatestBaileysVersion } = require('@whiskeysockets/baileys');
 const P = require('pino')({ level: 'silent' });
 const qrcode = require('qrcode');
-const { fbList: fbListRaw, fbGet, fbUpdate: fbUpdateRaw, criarComSequencia } = require('./firestore');
+const { fbList: fbListRaw, fbListWhereIn, fbGet, fbUpdate: fbUpdateRaw, criarComSequencia } = require('./firestore');
 
 /* Cota de leitura do Firestore estourada (02/10/2026: "429 Quota exceeded"
    até em leitura de 1 documento, mesmo com o robô parado). Cada ciclo de 20s
@@ -39,29 +39,77 @@ const { fbList: fbListRaw, fbGet, fbUpdate: fbUpdateRaw, criarComSequencia } = r
    Agora a lista de leads é compartilhada por 15s entre todas as checagens do
    mesmo ciclo, e qualquer escrita (fbUpdate) invalida o cache pra nunca ler
    dado velho depois de uma alteração. Outras coleções passam direto. */
+/* 01/01/2027 (custo do Firestore, pedido da Marcela): o ciclo de 20s relia a
+   coleção leads INTEIRA (~2.200 docs, 8 páginas de 300) e mensagens_avulsas
+   inteira a cada volta — 98% das leituras do projeto (R$ 960 em dez/2026).
+   Agora:
+   - fbList('leads') devolve só os leads ATIVOS da Eva (st ia a cada ciclo,
+     st resgate e atendimento a cada 2 min). Todas as checagens do ciclo filtram
+     só esses status, então o resultado é o mesmo.
+   - A lista completa (qualquer status) só é usada quando um número chama no
+     WhatsApp (tratarContatoNovo) e fica guardada 10 min (fbListLeadsTodos).
+   - mensagens_avulsas: busca só as com enviadaEm == '' (todas as rotinas
+     gravam assim) e, por segurança, a coleção inteira a cada 15 min.
+   - erros_webhook: a cada 5 min.
+   Qualquer escrita (fbUpdate) invalida os caches dos ativos. */
 const LEADS_CACHE_TTL_MS = 15000;
+const ATENDIMENTO_TTL_MS = 2 * 60 * 1000;
+const LEADS_TODOS_TTL_MS = 10 * 60 * 1000;
 let leadsCache = { em: 0, dados: null };
+let atendCache = { em: 0, dados: null };
+let todosCache = { em: 0, dados: null };
 let cotaEstouradaAte = 0;
-async function fbList(col) {
-  if (col !== 'leads') return fbListRaw(col);
+function marcarCota(e) {
+  if (String(e.message).includes('RESOURCE_EXHAUSTED')) {
+    cotaEstouradaAte = Date.now() + 5 * 60 * 1000;
+    console.error('⚠️ Firestore: cota de leitura estourada (429) — pausando leituras de leads por 5 min.');
+  }
+}
+async function fbListLeadsAtivos() {
   if (leadsCache.dados && Date.now() - leadsCache.em < LEADS_CACHE_TTL_MS) return leadsCache.dados;
   // Cota diária estourada: não adianta martelar o Firestore a cada checagem (eram ~40 mil erros
   // no log) — espera 5 min antes de tentar de novo.
   if (Date.now() < cotaEstouradaAte) throw new Error('Firestore com cota de leitura estourada — aguardando antes de tentar de novo.');
   try {
-    const dados = await fbListRaw('leads');
+    const iaResgate = await fbListWhereIn('leads', 'st', ['ia']);
+    if (!atendCache.dados || Date.now() - atendCache.em >= ATENDIMENTO_TTL_MS) {
+      atendCache = { em: Date.now(), dados: await fbListWhereIn('leads', 'st', ['atendimento', 'resgate']) };
+    }
+    const ids = new Set(iaResgate.map((l) => l.id));
+    const dados = iaResgate.concat(atendCache.dados.filter((l) => !ids.has(l.id)));
     leadsCache = { em: Date.now(), dados };
     return dados;
-  } catch (e) {
-    if (String(e.message).includes('RESOURCE_EXHAUSTED')) {
-      cotaEstouradaAte = Date.now() + 5 * 60 * 1000;
-      console.error('⚠️ Firestore: cota de leitura estourada (429) — pausando leituras de leads por 5 min.');
-    }
-    throw e;
+  } catch (e) { marcarCota(e); throw e; }
+}
+async function fbListLeadsTodos() {
+  if (!todosCache.dados || Date.now() - todosCache.em >= LEADS_TODOS_TTL_MS) {
+    if (Date.now() < cotaEstouradaAte) throw new Error('Firestore com cota de leitura estourada — aguardando antes de tentar de novo.');
+    try { todosCache = { em: Date.now(), dados: await fbListRaw('leads') }; } catch (e) { marcarCota(e); throw e; }
   }
+  // Os ativos (frescos) têm prioridade sobre a cópia de até 10 min.
+  const ativos = await fbListLeadsAtivos();
+  const porId = new Map(todosCache.dados.map((l) => [l.id, l]));
+  ativos.forEach((l) => porId.set(l.id, l));
+  return [...porId.values()];
+}
+let avulsasTodasEm = 0;
+let errosWebhookCache = { em: 0, dados: [] };
+async function fbList(col) {
+  if (col === 'leads') return fbListLeadsAtivos();
+  if (col === 'mensagens_avulsas') {
+    if (Date.now() - avulsasTodasEm >= 15 * 60 * 1000) { avulsasTodasEm = Date.now(); return fbListRaw(col); }
+    return fbListWhereIn(col, 'enviadaEm', ['']);
+  }
+  if (col === 'erros_webhook') {
+    if (Date.now() - errosWebhookCache.em >= 5 * 60 * 1000) errosWebhookCache = { em: Date.now(), dados: await fbListRaw(col) };
+    return errosWebhookCache.dados;
+  }
+  return fbListRaw(col);
 }
 async function fbUpdate(col, id, data) {
   leadsCache.dados = null;
+  atendCache.dados = null;
+  if (col === 'erros_webhook') errosWebhookCache.dados = errosWebhookCache.dados.filter((e) => !(e._docName || '').endsWith('/' + id));
   return fbUpdateRaw(col, id, data);
 }
 const { gerarResposta, gerarFollowUp, classificarPrimeiraResposta } = require('./claude');
@@ -1628,8 +1676,14 @@ async function tratarContatoNovo(msg, jid, jidTel, chave) {
   if (contatosNovosEmAndamento.has(chave)) return;
   contatosNovosEmAndamento.add(chave);
   try {
-    const leads = await fbList('leads');
-    const aberto = leads.find((l) => chaveTel(l.clienteTel) === chave && !['vendido', 'perdido'].includes(l.st));
+    const leads = await fbListLeadsTodos(); // qualquer status (cópia de até 10 min + ativos frescos)
+    let aberto = leads.find((l) => chaveTel(l.clienteTel) === chave && !['vendido', 'perdido'].includes(l.st));
+    // Lead fora dos ativos pode estar na cópia de até 10 min: relê só ele antes de gravar o histórico.
+    if (aberto && !['ia', 'resgate', 'atendimento'].includes(aberto.st)) {
+      const fresco = await fbGet('leads', aberto.id).catch(() => null);
+      if (fresco) aberto = { ...aberto, ...fresco };
+      if (['vendido', 'perdido'].includes(aberto.st)) aberto = null;
+    }
     if (aberto && aberto.st === 'ia') {
       // Lead de portal que chamou no WhatsApp antes da saudacao da Eva sair: marca como abordado
       // (o ciclo nao manda a saudacao depois) e responde com o ola, igual contato novo.

@@ -282,7 +282,9 @@ document.getElementById('sair').addEventListener('click', async () => {
 const FB = { projectId: 'rtcarprograma', apiKey: 'AIzaSyAHswK1g0CnOJYiN3smElfDL1XQFrOR-Y8' };
 if (!firebase.apps.length) firebase.initializeApp({ apiKey: FB.apiKey, authDomain: `${FB.projectId}.firebaseapp.com`, projectId: FB.projectId });
 const FB_URL = `https://firestore.googleapis.com/v1/projects/${FB.projectId}/databases/(default)/documents`;
-const REFRESH_MS = 6000;
+// 01/01/2027 (custo do Firestore): relia os ~2.200 leads a cada 6s com o painel aberto.
+// Agora a cada 60s e so' com a aba visivel.
+const REFRESH_MS = 60000;
 
 // Cracha de quem esta logado (o SDK renova sozinho quando expira).
 async function getIdToken() {
@@ -419,6 +421,7 @@ function renderConversation() {
 }
 
 async function tick() {
+  if (document.hidden) return;
   try {
     leadsCache = await fbList('leads');
     document.getElementById('status-text').textContent = `Atualizado às ${new Date().toLocaleTimeString('pt-BR')} · ${leadsCache.length} leads`;
@@ -434,6 +437,7 @@ function iniciar() {
   timerIniciado = true;
   tick();
   setInterval(tick, REFRESH_MS);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) tick(); });
 }
 </script>
 
